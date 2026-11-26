@@ -76,6 +76,7 @@
       .then(function () {
         firebase.initializeApp(cfg);
         auth = firebase.auth(); db = firebase.firestore();
+        auth.languageCode = 'ru'; // письма Firebase (сброс пароля) — по-русски
         if (emu) { auth.useEmulator('http://127.0.0.1:9099'); db.useEmulator('127.0.0.1', 8080); }
         else db.enablePersistence({ synchronizeTabs: true }).catch(function () { /* второй браузер / приватный режим */ });
         auth.onAuthStateChanged(onUser);

@@ -84,7 +84,7 @@
       f.google.addEventListener('click', function () { run(f.google, Cloud.google()); });
       f.reset.addEventListener('click', function () {
         if (!f.email.value.trim()) return fail(s, 'Впиши почту, и пришлём ссылку для нового пароля.');
-        Cloud.reset(f.email.value.trim()).then(function () { fail(s, 'Письмо со ссылкой отправлено на ' + f.email.value.trim() + '.'); })
+        Cloud.reset(f.email.value.trim()).then(function () { fail(s, 'Если аккаунт с почтой ' + f.email.value.trim() + ' есть, письмо придёт в течение пары минут. ' + 'Не видно — загляни в «Спам»: отправитель noreply@studsovet-alt.firebaseapp.com. ' + 'Если регистрировался(ась) через Google — пароля нет, просто нажми «Войти через Google».'); })
           .catch(function (e) { fail(s, Cloud.human(e)); });
       });
       return s;
@@ -192,6 +192,7 @@
         '<label class="consent"><input type="checkbox" name="can"' + (m.canCreate ? ' checked' : '') + '> Может создавать мероприятия и задачи (руководителям и главам не нужно)</label>' +
         (Units.canSetAdmin(me) ? '<label class="consent"><input type="checkbox" name="adm"' + (m.isAdmin ? ' checked' : '') + '> Администратор приложения</label>' : '') +
         '<p class="hint late err" hidden></p><button class="btn">Сохранить</button>' +
+        (m.email && window.Cloud && Cloud.enabled ? '<button class="btn ghost" type="button" name="pwreset">Отправить ссылку для смены пароля</button><p class="hint">Придёт на ' + esc(m.email) + '. Пригодится, если участник забыл пароль, а письмо со страницы входа не дошло.</p>' : '') +
         (m.id !== me.id ? '<button class="btn ghost" type="button" name="left" style="color:var(--late)">Вышел(ла) из состава</button><p class="hint">Доступ закроется, его задачи останутся — передай их другим.</p>' : '') +
         '</form></div>');
       bindPositions(s);
@@ -203,6 +204,11 @@
         m.canCreate = f.can.checked;
         if (f.adm) m.isAdmin = f.adm.checked;
         Store.put('members', Units.derive(m)); App.go('people');
+      });
+      if (f.pwreset) f.pwreset.addEventListener('click', function () {
+        var b = this; b.disabled = true;
+        Cloud.reset(m.email).then(function () { UI.toast('Ссылка отправлена на ' + m.email + '. Пусть проверит и «Спам».'); })
+          .catch(function (e) { UI.toast(Cloud.human(e)); }).then(function () { b.disabled = false; });
       });
       if (f.left) f.left.addEventListener('click', function () {
         UI.confirm(m.name + ' больше не в составе? Доступ к приложению закроется.', 'Закрыть доступ', true).then(function (ok) {
