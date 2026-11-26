@@ -192,6 +192,7 @@
         '<label class="consent"><input type="checkbox" name="can"' + (m.canCreate ? ' checked' : '') + '> Может создавать мероприятия и задачи (руководителям и главам не нужно)</label>' +
         (Units.canSetAdmin(me) ? '<label class="consent"><input type="checkbox" name="adm"' + (m.isAdmin ? ' checked' : '') + '> Администратор приложения</label>' : '') +
         '<p class="hint late err" hidden></p><button class="btn">Сохранить</button>' +
+        (m.email && window.Cloud && Cloud.enabled && Units.isTop(me) ? '<button class="btn ghost" type="button" name="pwlink">Скопировать ссылку для смены пароля</button><p class="hint">Если письмо не дошло (бывает с Mail.ru) — отправь ссылку участнику в Telegram. Ссылка одноразовая и действует около часа.</p>' : '') +
         (m.email && window.Cloud && Cloud.enabled ? '<button class="btn ghost" type="button" name="pwreset">Отправить ссылку для смены пароля</button><p class="hint">Придёт на ' + esc(m.email) + '. Пригодится, если участник забыл пароль, а письмо со страницы входа не дошло.</p>' : '') +
         (m.id !== me.id ? '<button class="btn ghost" type="button" name="left" style="color:var(--late)">Вышел(ла) из состава</button><p class="hint">Доступ закроется, его задачи останутся — передай их другим.</p>' : '') +
         '</form></div>');
@@ -204,6 +205,19 @@
         m.canCreate = f.can.checked;
         if (f.adm) m.isAdmin = f.adm.checked;
         Store.put('members', Units.derive(m)); App.go('people');
+      });
+      if (f.pwlink) f.pwlink.addEventListener('click', function () {
+        var b = this; b.disabled = true; b.textContent = 'Получаем ссылку…';
+        firebase.auth().currentUser.getIdToken().then(function (tok) {
+          return fetch(FILES_URL, { method: 'POST', body: JSON.stringify({ action: 'resetlink', uid: m.id, idToken: tok }) });
+        }).then(function (r) { return r.json(); }).then(function (r) {
+          if (r.error) throw new Error(r.error);
+          var text = 'Ссылка для нового пароля в приложении «Студенческий совет»: ' + r.link;
+          // На телефоне — меню «Поделиться» (Telegram и т. п.), иначе — в буфер обмена.
+          if (navigator.share) return navigator.share({ text: text }).catch(function () {});
+          return navigator.clipboard.writeText(text).then(function () { UI.toast('Ссылка скопирована — вставь её участнику в Telegram'); });
+        }).catch(function (e) { UI.toast(e.message || 'Не получилось'); })
+          .then(function () { b.disabled = false; b.textContent = 'Скопировать ссылку для смены пароля'; });
       });
       if (f.pwreset) f.pwreset.addEventListener('click', function () {
         var b = this; b.disabled = true;
