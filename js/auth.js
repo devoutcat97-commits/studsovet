@@ -97,7 +97,8 @@
       var u = Cloud.user();
       var s = el('<div class="bar"><h1>Заявка в приложение</h1></div><div class="scroll"><form class="form" novalidate>' +
         '<p class="hint">Председатель или заместитель проверит заявку. До этого внутри ничего не видно.</p>' +
-        '<label class="f">Имя и фамилия<input class="inp" name="name" autocomplete="name" maxlength="80" required value="' + esc(u && u.displayName || '') + '"></label>' +
+        '<label class="f">Имя<input class="inp" name="first" autocomplete="given-name" maxlength="40" required value="' + esc(u && u.displayName ? u.displayName.split(' ')[0] : '') + '"></label>' +
+        '<label class="f">Фамилия<input class="inp" name="last" autocomplete="family-name" maxlength="40" required value="' + esc(u && u.displayName ? u.displayName.split(' ').slice(1).join(' ') : '') + '"></label>' +
         '<p class="group" style="margin:6px 0 0">Где ты в студсовете</p>' +
         '<p class="hint">Ты в любом случае член студсовета. Если ещё состоишь в отделе, активе или руководстве — укажи.</p>' +
         positionRow() + '<button class="link" type="button" data-addpos style="align-self:flex-start">+ Ещё отдел или актив</button>' +
@@ -109,10 +110,11 @@
       f.out.addEventListener('click', function () { Cloud.signOut(); });
       f.addEventListener('submit', function (e) {
         e.preventDefault();
-        if (!f.name.value.trim()) return fail(s, 'Напиши имя и фамилию.');
+        var name = (f.first.value.trim() + ' ' + f.last.value.trim()).trim();
+        if (!f.first.value.trim() || !f.last.value.trim()) return fail(s, 'Напиши имя и фамилию.');
         if (!f.ok.checked) return fail(s, 'Без согласия на хранение данных заявку не отправить.');
         busy(f.send, true);
-        Cloud.request({ name: f.name.value.trim(), email: u.email || '', positions: readPositions(s), at: new Date().toISOString() })
+        Cloud.request({ name: name, email: u.email || '', positions: readPositions(s), at: new Date().toISOString() })
           .catch(function (er) { fail(s, Cloud.human(er)); busy(f.send, false); });
       });
       return s;

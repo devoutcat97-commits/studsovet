@@ -36,7 +36,9 @@ service cloud.firestore {
     match /members/{uid} {
       allow read: if isMember() || self(uid);
       allow create: if isTop() && (request.resource.data.get('isAdmin', false) == false || isAdmin());
-      allow update: if isTop() && (request.resource.data.get('isAdmin', false) == resource.data.get('isAdmin', false) || isAdmin());
+      allow update: if (isTop() && (request.resource.data.get('isAdmin', false) == resource.data.get('isAdmin', false) || isAdmin()))
+        || (self(uid) && isMember() && onlyChanged(['name']) && request.resource.data.name is string
+            && request.resource.data.name.size() > 2 && request.resource.data.name.size() <= 80);
       allow delete: if isAdmin();
     }
 

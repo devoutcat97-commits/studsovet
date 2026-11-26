@@ -30,7 +30,8 @@
         '<div class="tiles"><div class="tile"><b class="num" data-tick="' + closed.length + '">' + closed.length + '</b><small>закрыто в ' + MONTH_IN[now.getMonth()] + '</small></div>' +
         '<div class="tile"><b class="num" data-tick="' + open.length + '">' + open.length + '</b><small>в работе</small></div>' +
         '<div class="tile' + (late.length ? ' bad' : '') + '"><b class="num" data-tick="' + late.length + '">' + late.length + '</b><small>просрочено</small></div></div>' +
-        '<div class="card"><button class="row" id="bugbtn"><svg class="i"><use href="#bug"/></svg><span style="flex:1"><b>Сообщить об ошибке</b><small>Опиши, что пошло не так, — отчёт придёт администратору</small></span><svg class="i"><use href="#next"/></svg></button></div>' +
+        '<div class="card"><button class="row" data-go="editname"><svg class="i"><use href="#user"/></svg><span style="flex:1"><b>Изменить имя</b><small>Как тебя видят другие и как к тебе обращается «Сводка»</small></span><svg class="i"><use href="#next"/></svg></button>' +
+        '<button class="row" id="bugbtn"><svg class="i"><use href="#bug"/></svg><span style="flex:1"><b>Сообщить об ошибке</b><small>Опиши, что пошло не так, — отчёт придёт администратору</small></span><svg class="i"><use href="#next"/></svg></button></div>' +
         '<p class="group">Должности</p><div class="card">' + posts + '</div>' +
         '<p class="group">Мои мероприятия</p><div class="card">' +
         (evs.map(function (e) { return Events.eventRow(e, now); }).join('') || UI.empty('cal', 'Пока нет', 'Здесь будут мероприятия, за которые ты отвечаешь или на которые идёшь.', true)) + '</div>' +
@@ -52,6 +53,31 @@
       var del = s.querySelector('#avadel');
       if (del) del.addEventListener('click', function () {
         UI.confirm('Убрать фото профиля?', 'Убрать', true).then(function (ok) { if (ok) { Store.remove('avatars', me.id); App.show(); } });
+      });
+      return s;
+    }
+  });
+
+  // ---------- Изменить своё имя: отдельно имя и фамилия, чтобы не путать порядок ----------
+  App.screen('editname', {
+    tab: 'more',
+    render: function () {
+      var me = App.me(), p = me.name.replace(/\s*\(.*?\)/g, '').trim().split(/\s+/);
+      var s = el('<div class="bar"><button class="ib" data-go="profile" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Изменить имя</h1></div>' +
+        '<div class="scroll"><form class="form" novalidate>' +
+        '<label class="f">Имя<input class="inp" name="first" autocomplete="given-name" maxlength="40" required value="' + esc(p[0] || '') + '"></label>' +
+        '<label class="f">Фамилия<input class="inp" name="last" autocomplete="family-name" maxlength="40" required value="' + esc(p.slice(1).join(' ')) + '"></label>' +
+        '<p class="hint">Пример: Михаил — в поле «Имя», Басманов — в поле «Фамилия». «Сводка» обращается к тебе по имени.</p>' +
+        '<p class="hint late" id="err" hidden></p><button class="btn">Сохранить</button></form></div>');
+      var f = s.querySelector('form');
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var first = f.first.value.trim(), last = f.last.value.trim();
+        if (!first || !last) { var er = s.querySelector('#err'); er.hidden = false; er.textContent = 'Нужны и имя, и фамилия.'; return; }
+        me.name = (first + ' ' + last).slice(0, 80);
+        Store.put('members', me);
+        UI.toast('Имя сохранено');
+        App.go('profile');
       });
       return s;
     }
