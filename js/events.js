@@ -50,6 +50,11 @@
     var p = UI.plate(ev.date);
     return '<span class="plate u" style="--u:' + Units.color(ev.unitId) + '"><b class="num">' + p.day + '</b>' + p.mon + '</span>';
   }
+  // «сегодня», «завтра», «через 5 дн.», «прошло».
+  function countdown(iso, now) {
+    var n = UI.daysBetween(now, new Date(iso));
+    return n < 0 ? 'прошло' : n === 0 ? 'сегодня' : n === 1 ? 'завтра' : 'через ' + n + ' ' + UI.plural(n, 'день', 'дня', 'дней');
+  }
   function going(id) { return Store.list('going').filter(function (g) { return g.eventId === id; }); }
   // Файл .ics: телефон предложит добавить мероприятие в свой календарь (на 2 часа, напоминание за час).
   function ics(ev) {
@@ -71,9 +76,33 @@
     var pr = progress(ev.id), past = new Date(ev.date) < now, gn = going(ev.id).length;
     var pct = pr.total ? Math.max(2, Math.round(pr.done / pr.total * 100)) : 0;
     var sub = [ev.place, pr.total ? (past ? 'Проведено · ' : 'готово ') + pr.done + ' из ' + pr.total : '', gn && !past ? 'идут ' + gn : ''].filter(Boolean).join(' · ');
-    return '<button class="row" data-go="event" data-arg="' + ev.id + '"' + (past ? ' style="opacity:.7"' : '') + '>' + plate(ev) +
+    return '<button class="row" data-go="event" data-arg="' + ev.id + '"' + (past ? ' data-past' : '') + '>' + plate(ev) +
       '<span style="flex:1"><b>' + esc(ev.title) + '</b><small>' + esc(sub) + '</small>' +
       (pr.total && !past ? '<span class="progress"><i style="width:' + pct + '%"></i></span>' : '') + '</span></button>';
+  }
+
+  // Вид «Список / Календарь» и выбранный месяц/день календаря живут, пока открыто приложение.
+  var view = 'list', cal = null, pick = null;
+  var WD = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+  function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+  function calendar(all, now) {
+    if (!cal) cal = { y: now.getFullYear(), m: now.getMonth() };
+    var first = new Date(cal.y, cal.m, 1), start = (first.getDay() + 6) % 7, days = new Date(cal.y, cal.m + 1, 0).getDate();
+    var cells = '';
+    for (var i = 0; i < start; i++) cells += '<span class="cd0"></span>';
+    for (var d = 1; d <= days; d++) {
+      var day = new Date(cal.y, cal.m, d), evs = all.filter(function (e) { return sameDay(new Date(e.date), day); });
+      var cls = 'cday' + (sameDay(day, now) ? ' now' : '') + (pick && sameDay(day, pick) ? ' sel' : '') + ((start + d - 1) % 7 > 4 ? ' off' : '');
+      cells += '<button class="' + cls + '" data-day="' + d + '" aria-label="' + d + ' ' + UI.monthTitle(day.toISOString()).split(' ')[0].toLowerCase() + (evs.length ? ', мероприятий: ' + evs.length : '') + '"' + (pick && sameDay(day, pick) ? ' aria-pressed="true"' : '') + '>' +
+        '<b class="num">' + d + '</b><span class="dots">' + evs.slice(0, 3).map(function (e) { return '<i class="de" style="--u:' + Units.color(e.unitId) + '"></i>'; }).join('') + '</span></button>';
+    }
+    var title = UI.monthTitle(first.toISOString());
+    var list = pick ? all.filter(function (e) { return sameDay(new Date(e.date), pick); }) : all.filter(function (e) { var x = new Date(e.date); return x.getFullYear() === cal.y && x.getMonth() === cal.m; });
+    return '<div class="card calc"><div class="calh"><button class="ib" data-cal="-1" aria-label="Предыдущий месяц"><svg class="i"><use href="#back"/></svg></button><b>' + title + '</b>' +
+      '<button class="ib" data-cal="1" aria-label="Следующий месяц"><svg class="i"><use href="#next"/></svg></button></div>' +
+      '<div class="calg">' + WD.map(function (w, i) { return '<small' + (i > 4 ? ' class="off"' : '') + '>' + w + '</small>'; }).join('') + cells + '</div></div>' +
+      '<p class="group">' + (pick ? UI.longDate(pick) : 'Весь месяц') + ' · ' + list.length + '</p>' +
+      (list.length ? '<div class="card">' + list.map(function (e) { return eventRow(e, now); }).join('') + '</div>' : UI.empty('cal', pick ? 'В этот день ничего нет' : 'В этом месяце ничего нет', pick ? 'Выбери другой день.' : 'Перелистни месяц стрелками.', true));
   }
 
   App.screen('events', {
@@ -83,7 +112,9 @@
       var upcoming = all.filter(function (e) { return new Date(e.date) >= today; });
       var past = all.filter(function (e) { return new Date(e.date) < today; }).reverse().slice(0, 5);
       var mine = Store.list('proposals').filter(function (p) { return p.status === 'pending' && Units.canDecide(me, p); });
-      var html = '';
+      var html = '<div class="segm vsw" role="group" aria-label="Вид"><button data-view="list" aria-pressed="' + (view === 'list') + '">Список</button><button data-view="cal" aria-pressed="' + (view === 'cal') + '">Календарь</button></div>';
+      if (view === 'cal') html += calendar(all, now);
+      else {
       if (mine.length) html += '<p class="group">Предложения тебе · ' + mine.length + '</p><div class="card">' + mine.map(proposalRow).join('') + '</div>';
       var month = '';
       upcoming.forEach(function (e) {
@@ -94,15 +125,35 @@
       if (month) html += '</div>';
       if (!upcoming.length) html += UI.empty('cal', 'Мероприятий пока нет', 'Создай мероприятие или предложи своё.');
       if (past.length) html += '<p class="group">Прошедшие</p><div class="card">' + past.map(function (e) { return eventRow(e, now); }).join('') + '</div>';
+      }
       var s = el('<div class="bar"><h1>Мероприятия</h1>' +
-        (Units.canBrief(me) ? '<button class="ib" data-go="importplan" aria-label="Загрузить план из Word"><svg class="i"><use href="#upload"/></svg></button>' : '') +
-        (Units.canManageAny(me) ? '<button class="ib" data-go="report" aria-label="Отчёт за месяц"><svg class="i"><use href="#doc"/></svg></button>' : '') +
-        '<button class="ib" id="planout" aria-label="Скачать план в Word"><svg class="i"><use href="#down"/></svg></button>' +
+        '<button class="ib" id="docs" aria-label="Документы: годовой план и отчёт" aria-haspopup="dialog"><svg class="i"><use href="#doc"/></svg></button>' +
         '<button class="ib" data-go="search" aria-label="Поиск"><svg class="i"><use href="#search"/></svg></button></div><div class="scroll">' + html + '</div>' +
         '<button class="fab adm flex" data-go="fromtpl"><svg class="i"><use href="#plus"/></svg>Мероприятие</button>' +
         '<button class="fab mem" data-go="propose"><svg class="i"><use href="#bulb"/></svg>Предложить</button>');
       bindDecisions(s, me);
-      s.querySelector('#planout').addEventListener('click', function () { Plan.exportPlan(); });
+      s.addEventListener('click', function (e) {
+        var v = e.target.closest('[data-view]'), c = e.target.closest('[data-cal]'), d = e.target.closest('[data-day]');
+        if (v) { view = v.dataset.view; pick = null; App.show(); }
+        if (c) { var n = new Date(cal.y, cal.m + +c.dataset.cal, 1); cal = { y: n.getFullYear(), m: n.getMonth() }; pick = null; App.show(); }
+        if (d) { var day = new Date(cal.y, cal.m, +d.dataset.day); pick = pick && sameDay(pick, day) ? null : day; App.show(); }
+      });
+      // Документы — одно меню вместо трёх значков, чтобы заголовок помещался на телефоне.
+      s.querySelector('#docs').addEventListener('click', function () {
+        var opts = [];
+        if (Units.canManageAny(me)) opts.push(['report', 'Отчёт за месяц', 'Таблица и описательная часть для филиала']);
+        opts.push(['planout', 'Скачать годовой план', 'Word, все мероприятия учебного года']);
+        if (Units.canBrief(me)) opts.push(['importplan', 'Загрузить план из Word', 'Приложение само распознает таблицу']);
+        var d = document.createElement('dialog'); d.className = 'dlg sheet';
+        d.innerHTML = '<p class="dt">Документы</p>' + opts.map(function (o) {
+          return '<button class="row" data-act="' + o[0] + '"><svg class="i"><use href="#' + (o[0] === 'planout' ? 'down' : o[0] === 'importplan' ? 'upload' : 'doc') + '"/></svg><span style="flex:1"><b>' + o[1] + '</b><small>' + o[2] + '</small></span></button>';
+        }).join('') + '<div class="da"><button class="btn ghost sm" data-act="">Закрыть</button></div>';
+        document.body.appendChild(d);
+        var done = function (act) { d.close(); d.remove(); if (act === 'planout') Plan.exportPlan(); else if (act) App.go(act); };
+        d.addEventListener('click', function (e) { var b = e.target.closest('[data-act]'); if (b) done(b.dataset.act); else if (e.target === d) done(''); });
+        d.addEventListener('cancel', function (e) { e.preventDefault(); done(''); });
+        d.showModal(); d.querySelector('[data-act]').focus();
+      });
       return s;
     }
   });
@@ -117,7 +168,7 @@
       var pr = progress(id), can = canEditEvent(me, ev), cover = Store.get('covers', id);
       var files = Store.list('files').filter(function (f) { return f.eventId === id; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; });
       var s = el(back('events', 'Мероприятие') + '<div class="scroll">' +
-        '<div class="cover">' + (cover ? '<img class="photo" src="' + esc(cover.data) + '" alt="Обложка мероприятия">' : '<img src="icons/logo-128.png" alt="">') +
+        '<div class="cover u" style="--u:' + Units.color(ev.unitId) + '"><span class="cd">' + countdown(ev.date, now) + '</span>' + (cover ? '<img class="photo" src="' + esc(cover.data) + '" alt="Обложка мероприятия">' : '<img src="icons/logo-128.png" alt="">') +
         (can ? '<label class="coverbtn"><svg class="i"><use href="#image"/></svg>' + (cover ? 'Сменить обложку' : 'Добавить обложку') + '<input type="file" accept="image/*" id="coverin" hidden></label>' : '') + '</div>' +
         '<div class="card" style="display:flex;gap:14px;align-items:center"><span class="plate big u" style="--u:' + Units.color(ev.unitId) + '"><b class="num">' + d.getDate() + '</b>' + UI.plate(ev.date).mon + '</span>' +
         '<div><h2 style="font-size:20px">' + esc(ev.title) + '</h2><small style="color:var(--text-2)">' + UI.longDate(d) + ', ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') +
@@ -382,5 +433,5 @@
   });
 
   window.Events = {
-    plate: plate, trash: trash, fromTemplate: fromTemplate, toTemplate: toTemplate, decide: decide, canEditEvent: canEditEvent, eventRow: eventRow, proposalRow: proposalRow, bindDecisions: bindDecisions, builtin: BUILTIN };
+    countdown: countdown, plate: plate, trash: trash, fromTemplate: fromTemplate, toTemplate: toTemplate, decide: decide, canEditEvent: canEditEvent, eventRow: eventRow, proposalRow: proposalRow, bindDecisions: bindDecisions, builtin: BUILTIN };
 })();

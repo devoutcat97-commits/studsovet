@@ -33,16 +33,27 @@
     var read = hasRead(a, me.id) || a.authorUid === me.id, st = readStats(a);
     var mineToSee = a.authorUid === me.id || Units.isTop(me);
     return '<div class="card">' + (a.important ? '<span class="tag gold"><svg class="i"><use href="#star"/></svg>Важно</span>' : '') +
-      '<h2' + (a.important ? ' style="margin-top:8px"' : '') + '>' + esc(a.title) + '</h2>' +
+      '<h2' + (a.important ? ' style="margin-top:8px"' : '') + '>' + (a.important ? '<mark class="hl">' + esc(a.title) + '</mark>' : esc(a.title)) + '</h2>' +
       '<p style="font-size:15px;color:var(--text-2);white-space:pre-line">' + esc(a.text) + '</p>' +
       '<p style="font-size:13px;color:var(--text-2);margin:10px 0">' + esc(author(a)) + ' · ' + ago(a.at, now) + '</p>' +
       (a.important ? (read ? '<span class="tag ok"><svg class="i"><use href="#ok"/></svg>Ты ознакомлен(а)</span>'
         : '<button class="btn sm" data-ack="' + a.id + '">Ознакомлен(а)</button>') : '') +
       (a.important && mineToSee ? '<button class="link" data-go="reads" data-arg="' + a.id + '" style="margin-left:12px">Прочитали ' + st.read + ' из ' + st.total + '</button>' : '') +
+      (a.authorUid === me.id || Units.canAnnounce(me) ? '<button class="link danger" data-delann="' + a.id + '" style="margin-left:12px">Удалить</button>' : '') +
       '</div>';
   }
   function bindAck(root, me) {
     root.addEventListener('click', function (e) {
+      var d = e.target.closest('[data-delann]');
+      if (d) {
+        var an = Store.get('announcements', d.dataset.delann);
+        UI.confirm('Удалить объявление «' + an.title + '»?', 'Удалить', true).then(function (ok) {
+          if (!ok) return;
+          an.deleted = true; Store.put('announcements', an); App.show();
+          UI.toast('Объявление удалено', 'Вернуть', function () { an.deleted = false; Store.put('announcements', an); App.show(); });
+        });
+        return;
+      }
       var b = e.target.closest('[data-ack]'); if (!b) return;
       var a = Store.get('announcements', b.dataset.ack);
       Store.put('reads', { id: b.dataset.ack + '_' + me.id, annId: b.dataset.ack, uid: me.id, at: new Date().toISOString() }); App.show();
@@ -98,6 +109,30 @@
   });
 
   // Сводка: что на мне, что скоро, что прочитать, что ждёт решения.
+  // Фразы под именем: что сегодня, ближайшее мероприятие, непрочитанное.
+  function phrases(me, now, g, evs) {
+    var out = [], n = g.today.length + g.overdue.length;
+    out.push(n ? 'Сегодня ' + n + ' ' + UI.plural(n, 'задача', 'задачи', 'задач') + (g.overdue.length ? ', из них просрочено ' + g.overdue.length : '') : 'На сегодня задач нет');
+    if (evs[0]) out.push('Ближайшее: ' + evs[0].title + ' · ' + Events.countdown(evs[0].date, now));
+    var u = unread(me).length; if (u) out.push(u + ' ' + UI.plural(u, 'новое объявление', 'новых объявления', 'новых объявлений'));
+    return out;
+  }
+  // Полоса ближайших 7 дней: точки — мои сроки, цветные — мероприятия подразделений.
+  var WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+  function weekStrip(me, now) {
+    var mine = Tasks.pick('mine', me).filter(function (t) { return t.status !== 'done'; }), evs = Store.list('events');
+    var days = '';
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+      var ts = mine.filter(function (t) { return UI.daysBetween(d, new Date(t.deadline)) === 0; });
+      var es = evs.filter(function (e) { return UI.daysBetween(d, new Date(e.date)) === 0; });
+      var dots = ts.slice(0, 3).map(function () { return '<i class="dt"></i>'; }).join('') + es.slice(0, 2).map(function (e) { return '<i class="de" style="--u:' + Units.color(e.unitId) + '"></i>'; }).join('');
+      var label = WD[d.getDay()] + ', ' + d.getDate() + ': ' + (ts.length ? ts.length + ' ' + UI.plural(ts.length, 'срок', 'срока', 'сроков') : 'сроков нет') + (es.length ? ', мероприятий ' + es.length : '');
+      days += '<button class="day' + (i === 0 ? ' now' : '') + (d.getDay() % 6 === 0 ? ' off' : '') + '" data-go="' + (es.length && !ts.length ? 'events' : 'tasks') + '" aria-label="' + label + '"><small>' + WD[d.getDay()] + '</small><b class="num">' + d.getDate() + '</b><span class="dots">' + dots + '</span></button>';
+    }
+    return '<div class="card week"><h2>Неделя</h2><div class="days">' + days + '</div></div>';
+  }
+
   var lastPct = null;
   App.screen('home', {
     render: function () {
@@ -117,11 +152,17 @@
       var html = '<div class="scroll"><header class="hero"><svg class="wm" viewBox="0 0 24 24" aria-hidden="true"><use href="#star"/></svg>' +
         '<div class="htop"><span class="logo"><img src="icons/logo-128.png" alt="Логотип студсовета"></span><span class="hdate">' + UI.longDate(now) + '</span>' +
         '<button class="ib hb" data-go="search" aria-label="Поиск"><svg class="i"><use href="#search"/></svg></button></div>' +
-        '<p class="hhi">' + UI.greeting(now) + ',</p><h1 class="hname">' + esc(first) + '</h1><p class="hplace">' + esc(place) + '</p></header><div class="home">';
+        '<p class="hhi">' + UI.greeting(now) + ',</p><h1 class="hname" data-reveal>' + esc(first) + '</h1><p class="hplace">' + esc(place) + '</p>' +
+        '<p class="hrot" aria-live="off" data-rotate="' + esc(JSON.stringify(phrases(me, now, g, evs))) + '"></p></header><div class="home">';
       html += '<div class="card stat"><svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><circle class="fg" cx="32" cy="32" r="26" style="stroke-dasharray:' + C.toFixed(1) + ';stroke-dashoffset:' + (C * (1 - pct)).toFixed(1) + ';--from:' + (C * (1 - (lastPct == null ? 0 : lastPct))).toFixed(1) + '"/></svg>' +
-        '<span class="ringn num">' + (wk.length ? Math.round(pct * 100) + '%' : '—') + '</span><span style="flex:1"><b>' + (wk.length ? 'Готово ' + wkDone + ' из ' + wk.length : 'На неделе задач нет') + '</b><small>задачи за неделю до и после сегодня</small>' +
+        '<span class="ringn num"' + (wk.length ? ' data-tick="' + Math.round(pct * 100) + '" data-key="ring" data-suffix="%">' + Math.round(pct * 100) + '%' : '>—') + '</span><span style="flex:1"><b>' + (wk.length ? 'Готово ' + wkDone + ' из ' + wk.length : 'На неделе задач нет') + '</b><small>задачи за неделю до и после сегодня</small>' +
         '<span class="pills"><span class="tag' + (g.overdue.length ? ' late' : ' ok') + '">Просрочено ' + g.overdue.length + '</span><span class="tag info">Сегодня ' + g.today.length + '</span></span></span></div>';
       lastPct = pct;
+      html += weekStrip(me, now);
+      // Праздничная карточка: на сегодня всё закрыто, а сегодня что-то было сделано.
+      var doneToday = Tasks.pick('mine', me).filter(function (t) { return t.status === 'done' && t.doneAt && UI.daysBetween(new Date(t.doneAt), now) === 0; }).length;
+      if (!g.overdue.length && !g.today.length && doneToday) html += '<div class="card yay"><span class="ystar" aria-hidden="true"><svg class="i"><use href="#star"/></svg></span>' +
+        '<span><b>Всё на сегодня сделано</b><small>Закрыто сегодня: ' + doneToday + '. Отдыхай — или загляни в задачи на неделю.</small></span></div>';
       html += '<div class="card" data-leave><h2>Мои задачи <button class="link" data-go="tasks">Все ' + open.length + '</button></h2>' +
         (open.slice(0, 4).map(function (t) { return Tasks.row(t, now); }).join('') || UI.empty('ok', 'Задач нет', 'Можно выдохнуть.', true)) + '</div>';
       html += '<div class="card"><h2>Ближайшие мероприятия <button class="link" data-go="events">Все</button></h2>' +

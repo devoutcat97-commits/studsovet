@@ -42,6 +42,7 @@
       else node.querySelectorAll('.scroll > *, .home > *').forEach(function (c, i) { if (i < 8) c.style.setProperty('--i', i); });
     } else if (sc) sc.scrollTop = top;
     lastDepth = depth;
+    if (window.Fx) Fx.run(node, !same);
     if (sc) {
       var mark = function () { node.classList.toggle('scrolled', sc.scrollTop > 4); };
       sc.addEventListener('scroll', mark, { passive: true }); mark();
@@ -52,6 +53,10 @@
       else b.removeAttribute('aria-current');
     });
     badges(m);
+    if (window.Fx && !tabs.hidden) Fx.slide(tabs, 'tabs');
+    // Заставка уходит, как только показан настоящий экран (не «Загружаем…»).
+    var sp = document.getElementById('splash');
+    if (sp && def !== screens.auth_loading) { sp.classList.add('hide'); setTimeout(function () { sp.remove(); }, 450); }
   }
 
   // Счётчики на вкладках: просроченные задачи и непрочитанные важные объявления.
@@ -59,7 +64,13 @@
     if (!m || !window.News) return;
     var now = new Date();
     var late = Tasks.pick('mine', m).filter(function (t) { return UI.isOverdue(t, now); }).length;
-    set('tasks', late); set('news', News.unread(m).length);
+    var unread = News.unread(m).length;
+    set('tasks', late); set('news', unread);
+    // Число на иконке приложения: просроченные задачи + непрочитанные важные объявления.
+    try {
+      if (late + unread && navigator.setAppBadge) navigator.setAppBadge(late + unread).catch(function () {});
+      else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
+    } catch (e) { /* браузер не умеет — ничего страшного */ }
     function set(tab, n) {
       var b = tabs.querySelector('[data-go=' + tab + '] svg');
       var wrap = b.parentNode.classList.contains('badge') ? b.parentNode : null;

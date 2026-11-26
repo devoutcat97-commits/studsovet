@@ -27,9 +27,9 @@
         '<span class="cam"><svg class="i"><use href="#image"/></svg></span><input type="file" accept="image/*" id="avain" hidden></label>' +
         '<b>' + esc(me.name) + '</b><small>' + esc(me.email || '') + '</small>' +
         (Store.get('avatars', me.id) ? '<button class="link" id="avadel">Убрать фото</button>' : '<small class="hint">Нажми на кружок, чтобы поставить фото</small>') + '</div>' +
-        '<div class="tiles"><div class="tile"><b class="num">' + closed.length + '</b><small>закрыто в ' + MONTH_IN[now.getMonth()] + '</small></div>' +
-        '<div class="tile"><b class="num">' + open.length + '</b><small>в работе</small></div>' +
-        '<div class="tile' + (late.length ? ' bad' : '') + '"><b class="num">' + late.length + '</b><small>просрочено</small></div></div>' +
+        '<div class="tiles"><div class="tile"><b class="num" data-tick="' + closed.length + '">' + closed.length + '</b><small>закрыто в ' + MONTH_IN[now.getMonth()] + '</small></div>' +
+        '<div class="tile"><b class="num" data-tick="' + open.length + '">' + open.length + '</b><small>в работе</small></div>' +
+        '<div class="tile' + (late.length ? ' bad' : '') + '"><b class="num" data-tick="' + late.length + '">' + late.length + '</b><small>просрочено</small></div></div>' +
         '<div class="card"><button class="row" id="bugbtn"><svg class="i"><use href="#bug"/></svg><span style="flex:1"><b>Сообщить об ошибке</b><small>Опиши, что пошло не так, — отчёт придёт администратору</small></span><svg class="i"><use href="#next"/></svg></button></div>' +
         '<p class="group">Должности</p><div class="card">' + posts + '</div>' +
         '<p class="group">Мои мероприятия</p><div class="card">' +
