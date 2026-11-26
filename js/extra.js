@@ -74,10 +74,15 @@
         e.preventDefault();
         var first = f.first.value.trim(), last = f.last.value.trim();
         if (!first || !last) { var er = s.querySelector('#err'); er.hidden = false; er.textContent = 'Нужны и имя, и фамилия.'; return; }
-        me.name = (first + ' ' + last).slice(0, 80);
-        Store.put('members', me);
-        UI.toast('Имя сохранено');
-        App.go('profile');
+        var name = (first + ' ' + last).slice(0, 80), btn = f.querySelector('.btn');
+        var done = function () { me.name = name; UI.toast('Имя сохранено'); App.go('profile'); };
+        // В облаке имя пишет сервер (правила базы не дают участнику править свою карточку); в демо — сразу.
+        if (!(window.Cloud && Cloud.enabled)) { me.name = name; Store.put('members', me); return done(); }
+        btn.disabled = true; btn.textContent = 'Сохраняем…';
+        firebase.auth().currentUser.getIdToken().then(function (tok) {
+          return fetch(FILES_URL, { method: 'POST', body: JSON.stringify({ action: 'setname', name: name, idToken: tok }) });
+        }).then(function (r) { return r.json(); }).then(function (r) { if (r.error) throw new Error(r.error); done(); })
+          .catch(function (er) { var e2 = s.querySelector('#err'); e2.hidden = false; e2.textContent = er.message || 'Не получилось сохранить.'; btn.disabled = false; btn.textContent = 'Сохранить'; });
       });
       return s;
     }
