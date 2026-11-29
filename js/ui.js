@@ -103,6 +103,44 @@
       var f = d.querySelector('[name=v]') || d.querySelector('[value=ok]'); f.focus(); if (f.select) f.select();
     });
   }
+  // Выбор нескольких исполнителей. Каждому выбранному потом создаётся своя копия задачи —
+  // так каждый отмечает «Готово» за себя, и правила базы менять не нужно.
+  function pickPeople(sel, title) {
+    return new Promise(function (done) {
+      var people = Store.list('members').filter(function (m) { return m.status === 'active'; })
+        .sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+      var d = document.createElement('dialog');
+      d.className = 'dlg sheet pick';
+      d.innerHTML = '<form method="dialog"><p class="dt">' + esc(title || 'Исполнители') + '</p><div class="pplist">' + people.map(function (m) {
+        return '<label class="row"><input type="checkbox" value="' + m.id + '"' + (sel.indexOf(m.id) >= 0 ? ' checked' : '') + '>' + ava(m) +
+          '<span style="flex:1;min-width:0"><b>' + esc(m.name) + '</b><small>' + esc(Units.title(m)) + '</small></span></label>';
+      }).join('') + '</div><p class="hint late" hidden>Выбери хотя бы одного человека</p>' +
+        '<div class="da"><button class="btn ghost sm" value="">Отмена</button><button class="btn sm" value="ok">Готово</button></div></form>';
+      document.body.appendChild(d);
+      var finished = false;
+      function finish(ids) { if (finished) return; finished = true; if (d.open) d.close(); d.remove(); done(ids); }
+      d.querySelector('form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!e.submitter || e.submitter.value !== 'ok') return finish(null);
+        var ids = [].map.call(d.querySelectorAll('input:checked'), function (i) { return i.value; });
+        if (!ids.length) { d.querySelector('.hint').hidden = false; return; }
+        finish(ids);
+      });
+      d.addEventListener('cancel', function (e) { e.preventDefault(); finish(null); });
+      d.addEventListener('click', function (e) { if (e.target === d) finish(null); });
+      d.showModal();
+      (d.querySelector('input:checked') || d.querySelector('input')).focus();
+    });
+  }
+  // Короткая подпись выбранных: «Анна С.», «Анна С., Максим К.», «Анна С. и ещё 2».
+  function peopleLabel(ids, meId) {
+    var names = ids.map(function (id) {
+      if (id === meId) return 'Ты';
+      var m = Store.get('members', id), p = m ? m.name.split(' ') : ['—'];
+      return p[1] ? p[0] + ' ' + p[1][0] + '.' : p[0];
+    });
+    return names.length <= 2 ? names.join(', ') : names[0] + ' и ещё ' + (names.length - 1);
+  }
   function confirmDlg(text, ok, danger) { return dialog({ text: text, ok: ok, danger: danger }); }
   function ask(text, value, ok) { return dialog({ text: text, input: value || '', ok: ok || 'Сохранить' }); }
   // Искры от галочки — фирменный момент «задача выполнена».
@@ -130,7 +168,7 @@
 
   window.UI = {
     plural: plural, ava: ava,
-    toast: toast, dialog: dialog, confirm: confirmDlg, ask: ask, burst: burst,
+    toast: toast, dialog: dialog, confirm: confirmDlg, ask: ask, burst: burst, pickPeople: pickPeople, peopleLabel: peopleLabel,
     skeleton: skeleton, empty: empty, greeting: greeting,
     dueLabel: dueLabel, isOverdue: isOverdue, groupByDue: groupByDue, daysBetween: daysBetween,
     plate: plate, monthTitle: monthTitle, longDate: longDate, esc: esc, initials: initials

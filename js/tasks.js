@@ -163,7 +163,8 @@
       var s = el('<div class="bar"><button class="ib" data-go="tasks" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Новая задача</h1></div>' +
         '<div class="scroll"><form class="form" novalidate>' +
         '<label class="f">Что сделать<input class="inp" name="title" required maxlength="140" placeholder="Например, купить шары"></label>' +
-        '<label class="f">Исполнитель<select class="inp" name="who">' + people.map(function (m) { return '<option value="' + m.id + '">' + esc(m.name) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="f">Исполнители<button type="button" class="inp pickbtn" id="who"><span></span><svg class="i"><use href="#users"/></svg></button>' +
+        '<span class="hint">Можно выбрать нескольких — у каждого будет своя задача</span></div>' +
         '<label class="f">Срок<input class="inp" type="datetime-local" name="deadline" required value="' + local + '"></label>' +
         '<label class="f">Подразделение<select class="inp" name="unit">' + units.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + '</option>'; }).join('') + '</select></label>' +
         '<label class="f">Мероприятие <span class="hint">необязательно</span><select class="inp" name="event"><option value="">Без мероприятия</option>' +
@@ -171,17 +172,22 @@
         '<label class="f">Подробности <span class="hint">необязательно</span><textarea class="inp" name="details" rows="3" maxlength="2000"></textarea></label>' +
         '<p class="hint late" id="err" hidden></p>' +
         '<button class="btn">Создать задачу</button></form></div>');
-      var f = s.querySelector('form');
+      var f = s.querySelector('form'), who = [me.id], wb = s.querySelector('#who');
+      function showWho() { wb.firstChild.textContent = UI.peopleLabel(who, me.id); wb.setAttribute('aria-label', 'Исполнители: ' + UI.peopleLabel(who, me.id) + '. Изменить'); }
+      showWho();
+      wb.addEventListener('click', function () { UI.pickPeople(who, 'Кто исполняет').then(function (ids) { if (ids) { who = ids; showWho(); } wb.focus(); }); });
       if (eventId) { var ev = Store.get('events', eventId); if (ev && units.some(function (u) { return u.id === ev.unitId; })) f.unit.value = ev.unitId; }
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         var err = s.querySelector('#err'), title = f.title.value.trim();
         if (!title || !f.deadline.value) { err.hidden = false; err.textContent = 'Напиши, что сделать, и выбери срок.'; return; }
         if (!Units.canManage(me, f.unit.value) && !(f.unit.value === own && f.event.value === eventId)) { err.hidden = false; err.textContent = 'Нет прав ставить задачи в этом подразделении.'; return; }
-        var nt = Store.put('tasks', { title: title, assigneeUid: f.who.value, deadline: new Date(f.deadline.value).toISOString(), unitId: f.unit.value,
-          eventId: f.event.value || null, details: f.details.value.trim(), status: 'todo', createdBy: me.id });
-        if (window.Push) Push.notify('task', nt.id);
-        UI.toast('Задача создана');
+        who.forEach(function (uid) {
+          var nt = Store.put('tasks', { title: title, assigneeUid: uid, deadline: new Date(f.deadline.value).toISOString(), unitId: f.unit.value,
+            eventId: f.event.value || null, details: f.details.value.trim(), status: 'todo', createdBy: me.id });
+          if (window.Push) Push.notify('task', nt.id);
+        });
+        UI.toast(who.length > 1 ? 'Задача поставлена ' + who.length + ' ' + UI.plural(who.length, 'человеку', 'людям', 'людям') : 'Задача создана');
         App.go(f.event.value ? 'event' : 'tasks', f.event.value || null);
       });
       return s;

@@ -291,7 +291,7 @@
       // daysBefore — «за сколько дней»; пока срок не меняли руками, он едет вместе с датой мероприятия.
       var items = [];
       function dayOf(ev, n) { var d = new Date(ev.getTime() - n * DAY); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); }
-      function load() { items = chosen ? chosen.items.map(function (it) { return { title: it.text, daysBefore: it.daysBefore, day: null }; }) : []; }
+      function load() { items = chosen ? chosen.items.map(function (it) { return { title: it.text, daysBefore: it.daysBefore, day: null, who: [me.id] }; }) : []; }
       function evDate() { return f.date.value ? new Date(f.date.value) : null; }
       function preview() {
         var box = s.querySelector('#preview'), ev = evDate(), today = new Date(new Date().toDateString());
@@ -301,6 +301,7 @@
             var day = it.day || (ev ? dayOf(ev, it.daysBefore) : ''), late = day && new Date(day + 'T18:00') < today;
             return '<div class="row tedit"><span style="flex:1;min-width:0"><input class="inp" data-k="title" data-i="' + i + '" value="' + esc(it.title) + '" maxlength="140" aria-label="Задача ' + (i + 1) + '">' +
               '<span class="impf"><input class="inp" type="date" data-k="day" data-i="' + i + '" value="' + day + '" aria-label="Срок задачи ' + (i + 1) + '">' +
+              '<button type="button" class="inp pickbtn sm" data-pick="' + i + '" aria-label="Исполнители задачи ' + (i + 1) + ': ' + esc(UI.peopleLabel(it.who, me.id)) + '. Изменить"><span>' + esc(UI.peopleLabel(it.who, me.id)) + '</span><svg class="i"><use href="#users"/></svg></button>' +
               (late ? '<small class="late" style="align-self:center">срок уже прошёл</small>' : '') + '</span></span>' +
               '<button type="button" class="ib" data-rm="' + i + '" aria-label="Убрать задачу ' + (i + 1) + '"><svg class="i"><use href="#close"/></svg></button></div>';
           }).join('') +
@@ -315,8 +316,11 @@
       s.querySelector('#preview').addEventListener('click', function (e) {
         var rm = e.target.closest('[data-rm]');
         if (rm) { items.splice(+rm.dataset.rm, 1); preview(); return; }
+        // Исполнители пункта: каждому выбранному создастся своя задача.
+        var pk = e.target.closest('[data-pick]');
+        if (pk) { var it = items[+pk.dataset.pick]; UI.pickPeople(it.who, it.title.trim() || 'Исполнители').then(function (ids) { if (ids) { it.who = ids; preview(); } var b = s.querySelector('[data-pick="' + pk.dataset.pick + '"]'); if (b) b.focus(); }); return; }
         if (e.target.closest('#tadd')) {
-          items.push({ title: '', daysBefore: 1, day: null }); preview();
+          items.push({ title: '', daysBefore: 1, day: null, who: [me.id] }); preview();
           var ins = s.querySelectorAll('#preview [data-k=title]'); ins[ins.length - 1].focus(); return;
         }
         if (e.target.closest('#tsave')) {
@@ -359,7 +363,10 @@
           if (!it.title.trim()) return;
           var d = it.day ? new Date(it.day + 'T18:00') : new Date(evd.getTime() - it.daysBefore * DAY);
           if (!it.day) d.setHours(18, 0, 0, 0);
-          Store.put('tasks', { title: it.title.trim().slice(0, 140), deadline: d.toISOString(), assigneeUid: me.id, unitId: ev.unitId, eventId: ev.id, status: 'todo', createdBy: me.id });
+          (it.who && it.who.length ? it.who : [me.id]).forEach(function (uid) {
+            var nt = Store.put('tasks', { title: it.title.trim().slice(0, 140), deadline: d.toISOString(), assigneeUid: uid, unitId: ev.unitId, eventId: ev.id, status: 'todo', createdBy: me.id });
+            if (uid !== me.id && window.Push) Push.notify('task', nt.id);
+          });
         });
         App.go('event', ev.id);
       });

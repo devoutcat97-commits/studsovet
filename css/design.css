@@ -292,3 +292,17 @@ body{letter-spacing:-.003em;-webkit-font-smoothing:antialiased;text-rendering:op
 @keyframes star-in{from{opacity:0;transform:rotate(-8deg) scale(.94)}}
 @media (max-width:359px){.hstar{width:256px;height:256px;right:-72px;top:-20px}}
 .dayhero .hstats{z-index:1}
+
+/* Кнопка выбора исполнителей: выглядит как поле, внутри — кто выбран */
+.pickbtn{display:flex;align-items:center;gap:8px;text-align:left;cursor:pointer}
+.pickbtn span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pickbtn svg.i{width:18px;height:18px;color:var(--text-2)}
+.pickbtn.sm{height:44px;font-size:14px;padding:0 10px;flex:1 1 140px;width:auto}
+.f .hint{display:block;margin-top:6px}
+/* Окно выбора людей: список с галочками, прокручивается, кнопки всегда видны */
+.dlg.pick form{display:flex;flex-direction:column;max-height:min(80vh,640px)}
+.dlg.pick .pplist{overflow-y:auto;margin:0 -4px;padding:0 4px}
+.dlg.pick .row{gap:12px;cursor:pointer;border-top:1px solid var(--line)}
+.dlg.pick .row:first-child{border-top:0}
+.dlg.pick input[type=checkbox]{width:22px;height:22px;accent-color:var(--brand);flex:none}
+.dlg.pick .hint{margin-top:8px}

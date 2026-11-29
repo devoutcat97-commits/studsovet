@@ -103,7 +103,7 @@
   };
 
   // ---------- 2. Режим собрания: слайды для проектора ----------
-  var slide = 0, clock = null;
+  var slide = 0, clock = null, meetWho = [];
   wraps.projector = function () {
     return {
       noTabs: true,
@@ -142,15 +142,19 @@
 
         // Решения собрания: записываем прямо на экране, и каждое сразу становится задачей.
         var me = App.me(), canAdd = Units.isTop(me); // правила базы: задачу любому отделу создаёт только руководство
-        var dec = Store.list('tasks').filter(function (t) { return t.fromMeeting && UI.daysBetween(new Date(t.createdAt), now) === 0; })
-          .sort(function (a, b) { return a.createdAt < b.createdAt ? -1 : 1; });
+        // Одно решение на нескольких людей — это несколько задач с общим decisionId; в списке показываем одной строкой.
+        var groups = {}, dec = [];
+        Store.list('tasks').filter(function (t) { return t.fromMeeting && UI.daysBetween(new Date(t.createdAt), now) === 0; })
+          .sort(function (a, b) { return a.createdAt < b.createdAt ? -1 : 1; })
+          .forEach(function (t) { var k = t.decisionId || t.id; if (!groups[k]) { groups[k] = { t: t, who: [] }; dec.push(groups[k]); } groups[k].who.push(t.assigneeUid); });
+        if (!meetWho.length) meetWho = [me.id];
         slides.push(['Решения собрания', '<div class="dec">' +
           (canAdd ? '<form class="decf"><input class="inp" name="t" required maxlength="140" placeholder="Что решили сделать" aria-label="Решение">' +
-            '<select class="inp" name="w" aria-label="Кто отвечает">' + people().map(function (m) { return '<option value="' + m.id + '">' + esc(m.name) + '</option>'; }).join('') + '</select>' +
+            '<button type="button" class="inp pickbtn" id="mwho" aria-label="Кто отвечает: ' + esc(UI.peopleLabel(meetWho, me.id)) + '. Изменить"><span>' + esc(UI.peopleLabel(meetWho, me.id)) + '</span><svg class="i"><use href="#users"/></svg></button>' +
             '<select class="inp" name="d" aria-label="Срок"><option value="1">Завтра</option><option value="3">Через 3 дня</option><option value="7" selected>Через неделю</option><option value="14">Через 2 недели</option></select>' +
             '<button class="btn"><svg class="i"><use href="#plus"/></svg>Записать</button></form>' : '') +
-          (dec.length ? '<ol class="decl">' + dec.map(function (t, i) {
-            return '<li><span class="dn num">' + (i + 1) + '</span><span style="flex:1"><b>' + esc(t.title) + '</b><small>' + esc(who(t.assigneeUid)) + ' · ' + esc(UI.dueLabel(t.deadline, now)) + '</small></span><svg class="i"><use href="#ok"/></svg></li>';
+          (dec.length ? '<ol class="decl">' + dec.map(function (g, i) {
+            return '<li><span class="dn num">' + (i + 1) + '</span><span style="flex:1"><b>' + esc(g.t.title) + '</b><small>' + esc(g.who.map(function (u) { return short(who(u)); }).join(', ')) + ' · ' + esc(UI.dueLabel(g.t.deadline, now)) + '</small></span><svg class="i"><use href="#ok"/></svg></li>';
           }).join('') + '</ol>' : '<p class="pnone">Пока ничего не записано. Каждое решение сразу станет задачей у ответственного.</p>') + '</div>']);
 
         if (slide >= slides.length) slide = 0;
@@ -172,13 +176,20 @@
           if (b) go(slide + +b.dataset.sl); else if (d) go(+d.dataset.to);
         });
         s._go = function (k) { go(slide + k); };
-        var df = s.querySelector('.decf');
+        var df = s.querySelector('.decf'), mw = s.querySelector('#mwho');
+        if (mw) mw.addEventListener('click', function () { UI.pickPeople(meetWho, 'Кто отвечает').then(function (ids) { if (ids) { meetWho = ids; App.show(); } setTimeout(function () { var b = document.querySelector('#mwho'); if (b) b.focus(); }); }); });
         if (df) df.addEventListener('submit', function (e) {
           e.preventDefault();
-          var w = Store.get('members', df.w.value), dl = new Date(); dl.setDate(dl.getDate() + +df.d.value); dl.setHours(18, 0, 0, 0);
-          Store.put('tasks', { title: df.t.value.trim(), assigneeUid: w.id, deadline: dl.toISOString(), unitId: (w.positions[0] || { unitId: 'lead' }).unitId,
-            status: 'todo', createdBy: App.me().id, createdAt: new Date().toISOString(), fromMeeting: true });
-          UI.toast('Записано, отвечает ' + short(w.name));
+          var dl = new Date(); dl.setDate(dl.getDate() + +df.d.value); dl.setHours(18, 0, 0, 0);
+          var at = new Date().toISOString(), did = Date.now().toString(36), title = df.t.value.trim();
+          meetWho.forEach(function (uid) {
+            var w = Store.get('members', uid) || { positions: [] };
+            var nt = Store.put('tasks', { title: title, assigneeUid: uid, deadline: dl.toISOString(), unitId: (w.positions[0] || { unitId: 'lead' }).unitId,
+              status: 'todo', createdBy: App.me().id, createdAt: at, fromMeeting: true, decisionId: did });
+            if (window.Push) Push.notify('task', nt.id);
+          });
+          UI.toast('Записано, ' + (meetWho.length > 1 ? 'отвечают ' : 'отвечает ') + UI.peopleLabel(meetWho));
+          meetWho = [];
           App.show(); setTimeout(function () { var i = document.querySelector('.decf .inp'); if (i) i.focus(); });
         });
         function tick() { var c = s.querySelector('#pclock'); if (!c || !c.isConnected) return clearInterval(clock); c.textContent = hm(new Date()); }
