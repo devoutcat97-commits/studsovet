@@ -500,13 +500,19 @@
     });
   }
 
-  // Системные полосы телефона (строка состояния сверху, панель жестов снизу) красятся цветом theme-color.
-  // Бордовый давал красные полосы над и под приложением — красим их в цвет нижнего меню текущей темы.
+  // Строка состояния телефона красится цветом theme-color. Подбираем его под то, что сейчас вверху экрана:
+  // на сводке — цвет бордовой шапки, на остальных — цвет верхней панели. Так полоса сливается с экраном.
   function syncBars() {
-    var m = document.querySelector('meta[name=theme-color]'), c = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
-    if (m && c) m.setAttribute('content', c);
+    var m = document.querySelector('meta[name=theme-color]'); if (!m) return;
+    var top = document.querySelector('#view .dayhero, #view .hero, #view .bar, #view .phead') || document.body;
+    var c = getComputedStyle(top).backgroundColor;
+    if (!c || c === 'rgba(0, 0, 0, 0)' || c === 'transparent') c = getComputedStyle(document.body).backgroundColor;
+    m.setAttribute('content', c);
   }
-  new MutationObserver(syncBars).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(function () { setTimeout(syncBars, 30); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(syncBars).observe(document.getElementById('view'), { childList: true });
+  // Верхняя панель темнеет при прокрутке — догоняем цвет.
+  document.addEventListener('scroll', function () { clearTimeout(syncBars.t); syncBars.t = setTimeout(syncBars, 320); }, true);
   syncBars();
 
   // Строки задач, пустые экраны и отметки прочтения на любом экране — дорисовываем после показа.
