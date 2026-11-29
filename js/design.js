@@ -1,0 +1,510 @@
+/* Оформление поверх модулей: «Мой день», режим собрания, путь подготовки, нагрузка, итоги месяца,
+   доработки задач, объявлений, профиля и пустых экранов. Подменяет экраны при регистрации,
+   а уже показанные дорисовывает — сами модули не меняются. */
+(function () {
+  'use strict';
+
+  var esc = UI.esc, DAY = 864e5;
+  var MON_NOM = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+  var WDAY = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+  var MON_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+  // Экраны модулей регистрируются позже этого файла — перехватываем и подменяем нужные.
+  var wraps = {}, reg = App.screen;
+  App.screen = function (name, def) { reg(name, wraps[name] ? wraps[name](def) : def); };
+
+  function el(html, cls) { var s = document.createElement('section'); s.className = 'screen on' + (cls ? ' ' + cls : ''); s.innerHTML = html; return s; }
+  function hm(d) { return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function open() { return Store.list('tasks').filter(function (t) { return t.status !== 'done'; }); }
+  function people() { return Store.list('members').filter(function (m) { return m.status === 'active' && !m.isAdmin; }); }
+  function short(name) { var p = (name || '—').split(' '); return p[1] ? p[0] + ' ' + p[1][0] + '.' : p[0]; }
+  function back(to, title) { return '<div class="bar"><button class="ib" data-go="' + to + '" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>' + title + '</h1></div>'; }
+  function ring(pct, size) {
+    var C = 2 * Math.PI * 26;
+    return '<svg class="lring" viewBox="0 0 64 64" style="width:' + size + 'px;height:' + size + 'px" aria-hidden="true"><circle cx="32" cy="32" r="26"/>' +
+      '<circle class="fg" cx="32" cy="32" r="26" style="stroke-dasharray:' + C.toFixed(1) + ';stroke-dashoffset:' + (C * (1 - pct)).toFixed(1) + '"/></svg>';
+  }
+  function evPct(id) {
+    var ts = Store.list('tasks').filter(function (t) { return t.eventId === id; });
+    return { done: ts.filter(function (t) { return t.status === 'done'; }).length, total: ts.length, ts: ts };
+  }
+
+  // Плитка с цифрой в шапке: значок, число, подпись. Без числа — только значок (например, «всё в срок»).
+  function stat(go, icon, n, label, cls) {
+    return '<button data-go="' + go + '"' + (cls ? ' class="' + cls + '"' : '') + '><svg class="i"><use href="#' + icon + '"/></svg>' +
+      (n === '' ? '' : '<b class="num">' + n + '</b>') + '<span>' + label + '</span></button>';
+  }
+
+  // ---------- 1. «Мой день» вместо сводки ----------
+  wraps.home = function (def) {
+    return {
+      render: function (arg) {
+        var me = App.me(), now = new Date();
+        var mine = Tasks.pick('mine', me).filter(function (t) { return t.status !== 'done'; })
+          .sort(function (a, b) { return new Date(a.deadline) - new Date(b.deadline); });
+        var late = mine.filter(function (t) { return UI.isOverdue(t, now); });
+        var evs = Store.list('events').filter(function (e) { return new Date(e.date) >= new Date(now.toDateString()); })
+          .sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
+        var focus = mine[0];
+        var nm = me.name.replace(/\s*\(.*?\)/g, '').trim().split(/\s+/)[0];
+
+        var html = '<div class="scroll"><header class="hero dayhero"><div class="htop"><span class="logo"><img src="icons/logo-128.png" alt="Логотип студсовета"></span>' +
+          '<span class="hdate">' + UI.longDate(now) + '</span><button class="ib hb" data-go="search" aria-label="Поиск"><svg class="i"><use href="#search"/></svg></button></div>' +
+          '<p class="hhi">' + UI.greeting(now) + ',</p><h1 class="hname">' + esc(nm) + '</h1>' +
+          // Три цифры вместо длинной фразы: читается за секунду.
+          '<div class="hstats">' + stat('tasks', 'tasks', mine.length, UI.plural(mine.length, 'задача', 'задачи', 'задач'), '') +
+          (late.length ? stat('tasks', 'alert', late.length, 'просрочено', 'bad') : stat('tasks', 'ok', '', 'всё в срок', 'ok')) +
+          stat('events', 'cal', evs.filter(function (e) { return UI.daysBetween(now, new Date(e.date)) <= 7; }).length, UI.plural(evs.filter(function (e) { return UI.daysBetween(now, new Date(e.date)) <= 7; }).length, 'событие', 'события', 'событий') + ' за неделю', '') +
+          '</div></header><div class="home">';
+
+        // Главное сейчас: самая срочная задача, а если задач нет — ближайшее мероприятие.
+        if (focus) {
+          var fl = UI.isOverdue(focus, now), fev = focus.eventId && Store.get('events', focus.eventId);
+          html += '<div class="card focus' + (fl ? ' bad' : '') + '"><p class="fk">' + (fl ? 'Просрочено — сначала это' : 'Сейчас главное') + '</p>' +
+            '<button class="ft" data-go="task" data-arg="' + focus.id + '">' + esc(focus.title) + '</button>' +
+            '<p class="fm"><svg class="i"><use href="#clock"/></svg>' + esc(UI.dueLabel(focus.deadline, now)) + (fev ? ' · ' + esc(fev.title) : '') + '</p>' +
+            '<div class="fb"><button class="btn" data-done="' + focus.id + '"><svg class="i"><use href="#ok"/></svg>Готово</button>' +
+            '<button class="btn ghost" data-go="task" data-arg="' + focus.id + '">Открыть</button></div></div>';
+        } else if (evs[0]) {
+          html += '<div class="card focus"><p class="fk">Ближайшее мероприятие</p><button class="ft" data-go="event" data-arg="' + evs[0].id + '">' + esc(evs[0].title) + '</button>' +
+            '<p class="fm"><svg class="i"><use href="#cal"/></svg>' + UI.longDate(new Date(evs[0].date)) + ', ' + hm(new Date(evs[0].date)) + '</p></div>';
+        }
+
+        // Лента дня: задачи и мероприятия сегодня по времени.
+        var items = mine.filter(function (t) { return t !== focus && UI.daysBetween(now, new Date(t.deadline)) === 0 && !UI.isOverdue(t, now); })
+          .map(function (t) { return { d: new Date(t.deadline), t: t }; })
+          .concat(evs.filter(function (e) { return UI.daysBetween(now, new Date(e.date)) === 0; }).map(function (e) { return { d: new Date(e.date), e: e }; }))
+          .sort(function (a, b) { return a.d - b.d; });
+        var rest = late.filter(function (t) { return t !== focus; });
+        html += '<div class="card"><h2>Сегодня</h2>' + (rest.length ? '<button class="lag lagb" data-go="tasks"><svg class="i"><use href="#alert"/></svg><span style="flex:1">Ещё ' + rest.length + ' ' + UI.plural(rest.length, 'просроченная', 'просроченные', 'просроченных') + '<small>' + esc(rest.map(function (t) { return t.title; }).join(', ')) + '</small></span><svg class="i"><use href="#next"/></svg></button>' : '') +
+          (items.map(function (x) {
+            var past = x.d < now;
+            return x.t ? '<button class="row tl' + (past ? ' past' : '') + '" data-go="task" data-arg="' + x.t.id + '"><span class="tt num">' + hm(x.d) + '</span><span class="tdot"></span><span style="flex:1"><b>' + esc(x.t.title) + '</b><small>Срок задачи</small></span></button>'
+              : '<button class="row tl' + (past ? ' past' : '') + '" data-go="event" data-arg="' + x.e.id + '"><span class="tt num">' + hm(x.d) + '</span><span class="tdot ev" style="--u:' + Units.color(x.e.unitId) + '"></span><span style="flex:1"><b>' + esc(x.e.title) + '</b><small>' + esc(x.e.place || 'Мероприятие') + '</small></span></button>';
+          }).join('') || (rest.length ? '' : '<p class="hint" style="padding:8px 0 2px">На сегодня больше ничего</p>')) + '</div>';
+
+        // Дальше: ближайшие 7 дней одной компактной лентой.
+        var next = mine.filter(function (t) { var n = UI.daysBetween(now, new Date(t.deadline)); return t !== focus && n > 0 && n <= 7; }).map(function (t) { return { d: new Date(t.deadline), t: t }; })
+          .concat(evs.filter(function (e) { var n = UI.daysBetween(now, new Date(e.date)); return n > 0 && n <= 7; }).map(function (e) { return { d: new Date(e.date), e: e }; }))
+          .sort(function (a, b) { return a.d - b.d; }).slice(0, 6);
+        if (next.length) html += '<div class="card"><h2>Дальше на неделе <button class="link" data-go="tasks">Все задачи</button></h2>' + next.map(function (x) {
+          var p = UI.plate(x.d.toISOString()), u = x.e ? Units.color(x.e.unitId) : 'var(--text-2)';
+          return '<button class="row" data-go="' + (x.e ? 'event' : 'task') + '" data-arg="' + (x.e || x.t).id + '"><span class="plate u sm" style="--u:' + u + '"><b class="num">' + p.day + '</b>' + p.mon + '</span>' +
+            '<span style="flex:1"><b>' + esc((x.e || x.t).title) + '</b><small>' + (x.e ? 'Мероприятие · ' + hm(x.d) : 'Срок · ' + esc(UI.dueLabel(x.t.deadline, now))) + '</small></span></button>';
+        }).join('') + '</div>';
+
+        // Объявления, «Руководителям» и предложения — берём готовые карточки старой сводки.
+        var old = def.render(arg), keep = ['Объявления', 'Руководителям', 'Предложения мероприятий'];
+        var s = el(html + '</div></div>'), box = s.querySelector('.home');
+        old.querySelectorAll('.home > .card').forEach(function (c) {
+          var h = c.querySelector('h2');
+          if (h && keep.some(function (k) { return h.textContent.indexOf(k) === 0; })) box.appendChild(c);
+        });
+        Tasks.bindChecks(s, me);
+        Events.bindDecisions(s, me);
+        return s;
+      }
+    };
+  };
+
+  // ---------- 2. Режим собрания: слайды для проектора ----------
+  var slide = 0, clock = null;
+  wraps.projector = function () {
+    return {
+      noTabs: true,
+      render: function () {
+        var now = new Date(), today = new Date(now.toDateString()), all = open();
+        var late = all.filter(function (t) { return UI.isOverdue(t, now); }).sort(function (a, b) { return new Date(a.deadline) - new Date(b.deadline); });
+        var doneWeek = Store.list('tasks').filter(function (t) { return t.status === 'done' && t.doneAt && (now - new Date(t.doneAt)) < 7 * DAY; }).length;
+        var evs = Store.list('events').filter(function (e) { return new Date(e.date) >= today; }).sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
+        var who = function (id) { var m = Store.get('members', id); return m ? m.name : '—'; };
+
+        var slides = [];
+        slides.push(['Сводка', '<div class="kpis">' +
+          kpi(evs.filter(function (e) { return UI.daysBetween(now, new Date(e.date)) < 14; }).length, 'мероприятий за 2 недели') +
+          kpi(all.length, 'задач в работе') + kpi(late.length, 'просрочено', late.length ? 'bad' : 'ok') + kpi(doneWeek, 'сделано за неделю', 'ok') + '</div>']);
+
+        var ids = {}; Store.list('tasks').forEach(function (t) { ids[t.unitId] = 1; });
+        slides.push(['Отделы и активы', '<div class="ugrid">' + Object.keys(ids).map(function (id) {
+          var ts = Store.list('tasks').filter(function (t) { return t.unitId === id; }), d = ts.filter(function (t) { return t.status === 'done'; }).length;
+          var l = ts.filter(function (t) { return UI.isOverdue(t, now); }).length, u = Units.unit(id);
+          return '<div class="ucard" style="--u:' + Units.color(id) + '"><b>' + esc(u ? u.name : id) + '</b><span class="big num">' + d + '<small> из ' + ts.length + '</small></span>' +
+            '<span class="progress"><i style="width:' + Math.round(d / (ts.length || 1) * 100) + '%"></i></span><small class="' + (l ? 'late' : 'okc') + '">' + (l ? 'Просрочено: ' + l : 'Всё в срок') + '</small></div>';
+        }).join('') + '</div>']);
+
+        slides.push(['Ближайшие мероприятия', '<div class="evl">' + (evs.slice(0, 4).map(function (e) {
+          var p = evPct(e.id), pct = p.total ? p.done / p.total : 0, n = UI.daysBetween(now, new Date(e.date));
+          return '<div class="evi" style="--u:' + Units.color(e.unitId) + '">' + ring(pct, 96) + '<span class="evp num">' + (p.total ? Math.round(pct * 100) + '%' : '—') + '</span>' +
+            '<span style="flex:1"><b>' + esc(e.title) + '</b><small>' + UI.longDate(new Date(e.date)) + ', ' + hm(new Date(e.date)) + (e.place ? ' · ' + esc(e.place) : '') + '</small></span>' +
+            '<span class="cdn">' + (n === 0 ? 'сегодня' : n === 1 ? 'завтра' : 'через ' + n + ' ' + UI.plural(n, 'день', 'дня', 'дней')) + '</span></div>';
+        }).join('') || '<p class="pnone">Ничего не запланировано</p>') + '</div>']);
+
+        slides.push(['Просрочено', late.length ? '<ul class="pl">' + late.slice(0, 7).map(function (t) {
+          return '<li><span>' + esc(t.title) + '</span><span class="pw2">' + esc(who(t.assigneeUid)) + ' · <span class="late">' + esc(UI.dueLabel(t.deadline, now)) + '</span></span></li>';
+        }).join('') + '</ul>' : '<p class="pnone big">Всё в срок</p>']);
+
+        slides.push(['Нагрузка', loadBars(people(), now, 8)]);
+
+        // Решения собрания: записываем прямо на экране, и каждое сразу становится задачей.
+        var me = App.me(), canAdd = Units.isTop(me); // правила базы: задачу любому отделу создаёт только руководство
+        var dec = Store.list('tasks').filter(function (t) { return t.fromMeeting && UI.daysBetween(new Date(t.createdAt), now) === 0; })
+          .sort(function (a, b) { return a.createdAt < b.createdAt ? -1 : 1; });
+        slides.push(['Решения собрания', '<div class="dec">' +
+          (canAdd ? '<form class="decf"><input class="inp" name="t" required maxlength="140" placeholder="Что решили сделать" aria-label="Решение">' +
+            '<select class="inp" name="w" aria-label="Кто отвечает">' + people().map(function (m) { return '<option value="' + m.id + '">' + esc(m.name) + '</option>'; }).join('') + '</select>' +
+            '<select class="inp" name="d" aria-label="Срок"><option value="1">Завтра</option><option value="3">Через 3 дня</option><option value="7" selected>Через неделю</option><option value="14">Через 2 недели</option></select>' +
+            '<button class="btn"><svg class="i"><use href="#plus"/></svg>Записать</button></form>' : '') +
+          (dec.length ? '<ol class="decl">' + dec.map(function (t, i) {
+            return '<li><span class="dn num">' + (i + 1) + '</span><span style="flex:1"><b>' + esc(t.title) + '</b><small>' + esc(who(t.assigneeUid)) + ' · ' + esc(UI.dueLabel(t.deadline, now)) + '</small></span><svg class="i"><use href="#ok"/></svg></li>';
+          }).join('') + '</ol>' : '<p class="pnone">Пока ничего не записано. Каждое решение сразу станет задачей у ответственного.</p>') + '</div>']);
+
+        if (slide >= slides.length) slide = 0;
+        var html = '<div class="meet"><header class="phead"><span class="logo"><img src="icons/logo-128.png" alt=""></span><span style="flex:1"><b>Собрание студсовета</b><span>' + UI.longDate(now) + '</span></span>' +
+          '<span class="pclock num" id="pclock"></span><button class="ib" id="pfull" aria-label="На весь экран"><svg class="i"><use href="#screen"/></svg></button>' +
+          '<button class="ib" data-go="more" aria-label="Выйти из режима собрания"><svg class="i"><use href="#close"/></svg></button></header>' +
+          '<div class="stage">' + slides.map(function (s, i) { return '<section class="slide' + (i === slide ? ' on' : '') + '" tabindex="' + (i === slide ? 0 : -1) + '" aria-hidden="' + (i !== slide) + '"><h2>' + s[0] + '</h2>' + s[1] + '</section>'; }).join('') + '</div>' +
+          '<footer class="mnav"><button class="ib" data-sl="-1" aria-label="Предыдущий слайд"><svg class="i"><use href="#back"/></svg></button>' +
+          '<span class="dots2">' + slides.map(function (s, i) { return '<button data-to="' + i + '" aria-label="Слайд ' + (i + 1) + ': ' + s[0] + '"' + (i === slide ? ' aria-current="true"' : '') + '></button>'; }).join('') + '</span>' +
+          '<button class="ib" data-sl="1" aria-label="Следующий слайд"><svg class="i"><use href="#next"/></svg></button></footer></div>';
+        var s = el(html, 'projector');
+        function go(i) {
+          slide = (i + slides.length) % slides.length;
+          s.querySelectorAll('.slide').forEach(function (x, k) { x.classList.toggle('on', k === slide); x.setAttribute('aria-hidden', k !== slide); x.tabIndex = k === slide ? 0 : -1; });
+          s.querySelectorAll('.dots2 button').forEach(function (x, k) { if (k === slide) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
+        }
+        s.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-sl]'), d = e.target.closest('[data-to]');
+          if (b) go(slide + +b.dataset.sl); else if (d) go(+d.dataset.to);
+        });
+        s._go = function (k) { go(slide + k); };
+        var df = s.querySelector('.decf');
+        if (df) df.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var w = Store.get('members', df.w.value), dl = new Date(); dl.setDate(dl.getDate() + +df.d.value); dl.setHours(18, 0, 0, 0);
+          Store.put('tasks', { title: df.t.value.trim(), assigneeUid: w.id, deadline: dl.toISOString(), unitId: (w.positions[0] || { unitId: 'lead' }).unitId,
+            status: 'todo', createdBy: App.me().id, createdAt: new Date().toISOString(), fromMeeting: true });
+          UI.toast('Записано, отвечает ' + short(w.name));
+          App.show(); setTimeout(function () { var i = document.querySelector('.decf .inp'); if (i) i.focus(); });
+        });
+        function tick() { var c = s.querySelector('#pclock'); if (!c || !c.isConnected) return clearInterval(clock); c.textContent = hm(new Date()); }
+        clearInterval(clock); clock = setInterval(tick, 10000); setTimeout(tick);
+        s.querySelector('#pfull').addEventListener('click', function () {
+          if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+        });
+        return s;
+      }
+    };
+  };
+  function kpi(n, label, cls) { return '<div class="kpi' + (cls ? ' ' + cls : '') + '"><b class="num">' + n + '</b><span>' + label + '</span></div>'; }
+  // Стрелки и пробел листают слайды, как в презентации.
+  document.addEventListener('keydown', function (e) {
+    var s = document.querySelector('.meet'); if (!s || e.target.closest('input,select,textarea')) return;
+    var k = { ArrowRight: 1, ArrowDown: 1, ' ': 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }[e.key];
+    if (k) { e.preventDefault(); s.closest('.screen')._go(k); }
+  });
+
+  // ---------- 3. Путь подготовки в карточке мероприятия ----------
+  var STAGES = [['За 2 недели', 10], ['За неделю', 4], ['Накануне', 1], ['День события', -999]];
+  function stageOf(t, evDate) { var d = UI.daysBetween(new Date(t.deadline), evDate); for (var i = 0; i < STAGES.length; i++) if (d >= STAGES[i][1]) return i; return 3; }
+  wraps.event = function (def) {
+    return {
+      tab: def.tab,
+      render: function (id) {
+        var s = def.render(id), ev = Store.get('events', id);
+        if (!ev) return s;
+        var now = new Date(), evD = new Date(ev.date), p = evPct(id);
+        if (!p.total) return s;
+        var cur = stageOf({ deadline: now.toISOString() }, evD), past = evD < now;
+        var lag = {};
+        p.ts.forEach(function (t) { if (UI.isOverdue(t, now)) lag[t.assigneeUid] = (lag[t.assigneeUid] || 0) + 1; });
+        var stops = STAGES.map(function (st, i) {
+          var ts = p.ts.filter(function (t) { return stageOf(t, evD) === i; }), d = ts.filter(function (t) { return t.status === 'done'; }).length;
+          var bad = ts.some(function (t) { return UI.isOverdue(t, now); });
+          var cls = ts.length && d === ts.length ? 'done' : bad ? 'bad' : (!past && i === cur) ? 'cur' : '';
+          return '<li class="' + cls + '"><span class="pdot">' + (cls === 'done' ? '<svg class="i"><use href="#ok"/></svg>' : cls === 'bad' ? '!' : '') + '</span><b>' + st[0] + '</b><small class="num">' + (ts.length ? d + ' из ' + ts.length : '—') + '</small></li>';
+        }).join('');
+        var pct = p.done / p.total;
+        var card = document.createElement('div');
+        card.className = 'card path';
+        card.innerHTML = '<div class="phd">' + ring(pct, 64) + '<span class="pp num">' + Math.round(pct * 100) + '%</span><span style="flex:1"><b>' + (past ? 'Мероприятие прошло' : pct === 1 ? 'Всё готово' : 'Путь подготовки') + '</b><small>' +
+          (past ? 'Сделано ' + p.done + ' из ' + p.total : 'До события ' + Math.max(0, UI.daysBetween(now, evD)) + ' ' + UI.plural(UI.daysBetween(now, evD), 'день', 'дня', 'дней') + ', осталось ' + (p.total - p.done) + ' ' + UI.plural(p.total - p.done, 'пункт', 'пункта', 'пунктов')) + '</small></span></div>' +
+          '<ol class="track">' + stops + '</ol>' +
+          (Object.keys(lag).length ? '<p class="lag"><svg class="i"><use href="#alert"/></svg><span>Отстают: ' + Object.keys(lag).map(function (u) { return esc(short((Store.get('members', u) || {}).name)) + ' (' + lag[u] + ')'; }).join(', ') + '</span></p>' : '');
+        var prep = [].filter.call(s.querySelectorAll('.card'), function (c) { var h = c.querySelector('h2'); return h && h.textContent.indexOf('Подготовка') === 0; })[0];
+        if (prep) prep.parentNode.insertBefore(card, prep);
+        return s;
+      }
+    };
+  };
+
+  // ---------- 4. Нагрузка по людям ----------
+  function loadBars(list, now, limit) {
+    var rows = list.map(function (m) {
+      var ts = open().filter(function (t) { return t.assigneeUid === m.id; });
+      return { m: m, n: ts.length, l: ts.filter(function (t) { return UI.isOverdue(t, now); }).length };
+    }).sort(function (a, b) { return b.n - a.n || b.l - a.l; });
+    if (limit) rows = rows.slice(0, limit);
+    var max = Math.max(4, rows[0] ? rows[0].n : 0);
+    return '<div class="load">' + rows.map(function (r) {
+      var tag = r.n >= 4 ? '<span class="tag late">перегружен</span>' : r.n === 0 ? '<span class="tag ok">свободен</span>' : '';
+      return '<div class="lrow"><span class="ln"><b>' + esc(short(r.m.name)) + '</b>' + tag + '</span>' +
+        '<span class="lbar" role="img" aria-label="' + r.n + ' в работе, просрочено ' + r.l + '"><i class="lo" style="width:' + ((r.n - r.l) / max * 100) + '%"></i><i class="ll" style="width:' + (r.l / max * 100) + '%"></i></span>' +
+        '<span class="lnum num">' + r.n + (r.l ? ' <small class="late">·' + r.l + '</small>' : '') + '</span></div>';
+    }).join('') + '</div>';
+  }
+  App.screen('load', {
+    tab: 'more',
+    render: function () {
+      var me = App.me(), now = new Date();
+      var mine = me.positions.map(function (p) { return p.unitId; });
+      var list = Units.isTop(me) ? people() : people().filter(function (m) { return (m.positions || []).some(function (p) { return mine.indexOf(p.unitId) >= 0; }); });
+      return el(back('more', 'Нагрузка') + '<div class="scroll" tabindex="0"><div class="card"><p class="hint" style="margin-bottom:8px">Сколько у каждого задач в работе. Оранжевая часть — просроченные. Новое поручение лучше дать тому, у кого полоска короче.</p>' +
+        loadBars(list, now) + '</div></div>');
+    }
+  });
+
+  // ---------- 5. Итоги месяца картинкой ----------
+  function monthStats(now) {
+    var y = now.getFullYear(), mo = now.getMonth();
+    var inM = function (iso) { var d = new Date(iso); return d.getFullYear() === y && d.getMonth() === mo; };
+    var evs = Store.list('events').filter(function (e) { return inM(e.date); });
+    var held = evs.filter(function (e) { return new Date(e.date) <= now; });
+    var done = Store.list('tasks').filter(function (t) { return t.status === 'done' && inM(t.doneAt || t.deadline); });
+    var guests = held.reduce(function (s, e) { return s + (+e.attendees || 0); }, 0);
+    var who = {}; done.forEach(function (t) { who[t.assigneeUid] = 1; });
+    var by = {}; done.forEach(function (t) { by[t.unitId] = (by[t.unitId] || 0) + 1; });
+    var top = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; })[0];
+    return { title: MON_NOM[mo], gen: MON_GEN[mo], held: held.length, planned: evs.length - held.length, done: done.length, guests: guests, people: Object.keys(who).length, top: top && Units.unit(top) ? Units.unit(top).name : '' };
+  }
+  function drawCard(cv, st) {
+    var W = 1080, H = 1350, c = cv.getContext('2d'), F = 'Onest, system-ui, sans-serif';
+    cv.width = W; cv.height = H;
+    c.fillStyle = '#951A1D'; c.fillRect(0, 0, W, H);
+    // Крупная звезда-водяной знак, как в шапке приложения.
+    c.save(); c.translate(820, 300); c.scale(26, 26); c.globalAlpha = .08; c.fillStyle = '#fff';
+    c.translate(-12, -12); c.fill(new Path2D('M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z'));
+    c.restore();
+    // Логотип в белом круге и название — как заставка приложения.
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(132, 132, 44, 0, 7); c.fill();
+    if (logo.complete && logo.naturalWidth) c.drawImage(logo, 100, 100, 64, 64);
+    c.font = '600 36px ' + F; c.fillText('Студенческий совет', 196, 124);
+    c.globalAlpha = .8; c.font = '500 28px ' + F; c.fillText('Алтайский филиал РАНХиГС', 196, 164); c.globalAlpha = 1;
+    c.font = '700 124px ' + F; c.fillText('Итоги', 92, 340); c.fillText(st.gen, 92, 470);
+    // Подписи — в две строки, чтобы не упирались в край плитки.
+    var cells = [[st.held, 'мероприятий', 'проведено'], [st.done, 'задач', 'закрыто'], [st.guests || '—', 'участников', 'пришло'], [st.people, 'человек', 'в деле']];
+    cells.forEach(function (x, i) {
+      var cx = 92 + (i % 2) * 460, cy = 560 + Math.floor(i / 2) * 300;
+      c.fillStyle = 'rgba(255,255,255,.1)'; round(c, cx, cy, 436, 270, 36); c.fill();
+      c.fillStyle = '#fff'; c.font = '700 116px ' + F; c.fillText(String(x[0]), cx + 40, cy + 134);
+      c.font = '500 34px ' + F; c.fillText(x[1], cx + 40, cy + 196); c.fillText(x[2], cx + 40, cy + 238);
+    });
+    if (st.top) {
+      c.fillStyle = '#F6BC25'; round(c, 92, 1170, 896, 96, 48); c.fill();
+      c.fillStyle = '#1F1A19'; c.font = '600 34px ' + F; c.fillText('★  Самые продуктивные: ' + st.top, 132, 1230);
+    }
+  }
+  var logo = new Image(); logo.src = 'icons/logo-128.png';
+  function round(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+  App.screen('month', {
+    tab: 'more',
+    render: function () {
+      var now = new Date(), st = monthStats(now);
+      var s = el(back('more', 'Итоги месяца') + '<div class="scroll"><div class="card"><canvas class="mcard" role="img" aria-label="Итоги: ' + st.title + '. Проведено мероприятий ' + st.held + ', закрыто задач ' + st.done + ', участников ' + (st.guests || 0) + '"></canvas>' +
+        '<button class="btn" id="msave" style="margin-top:14px"><svg class="i"><use href="#down"/></svg>Сохранить картинку</button>' +
+        '<p class="hint" style="margin-top:8px">Картинка для поста в соцсетях студсовета. Цифры считаются сами: мероприятия ' + MON_GEN[now.getMonth()] + ', закрытые задачи и участники из отчётов.' + (st.planned ? ' Ещё впереди: ' + st.planned + ' ' + UI.plural(st.planned, 'мероприятие', 'мероприятия', 'мероприятий') + '.' : '') + '</p></div></div>');
+      var cv = s.querySelector('canvas');
+      // Рисуем, когда загрузились шрифт и логотип, иначе на картинке будет системный шрифт и пустой круг.
+      (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { return logo.decode ? logo.decode().catch(function () {}) : null; })
+        .then(function () { drawCard(cv, st); });
+      s.querySelector('#msave').addEventListener('click', function () {
+        cv.toBlob(function (b) {
+          var name = 'itogi-' + st.title + '.png', f = window.File && new File([b], name, { type: 'image/png' });
+          // На телефоне — системное «Поделиться» (сохранить в фото, отправить), иначе обычное скачивание.
+          if (f && navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f] }).catch(function () {});
+          var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        });
+      });
+      return s;
+    }
+  });
+
+  // Пункты в «Ещё»: нагрузка — руководителям, итоги — всем; «Режим проектора» становится «Режимом собрания».
+  // Экран «Ещё» объявлен в app.js раньше этого файла, поэтому дописываем пункты, когда он появляется на странице.
+  new MutationObserver(function () {
+    var pj = document.querySelector('#view [data-go=projector]');
+    if (pj && !pj.dataset.lab) addMore(pj);
+  }).observe(document.getElementById('view'), { childList: true });
+  function addMore(pj) {
+    var me = App.me();
+    pj.dataset.lab = '1';
+    {
+          pj.querySelector('b').textContent = 'Режим собрания';
+          pj.querySelector('small').textContent = 'Слайды для проектора: отделы, мероприятия, просрочки';
+          var add = (Units.canManageAny(me) ? '<button class="row" data-go="load"><svg class="i"><use href="#users"/></svg><span style="flex:1"><b>Нагрузка</b><small>У кого сколько задач — кому дать новое</small></span><svg class="i"><use href="#next"/></svg></button>' : '') +
+            '<button class="row" data-go="month"><svg class="i"><use href="#star"/></svg><span style="flex:1"><b>Итоги месяца</b><small>Картинка с цифрами для соцсетей</small></span><svg class="i"><use href="#next"/></svg></button>';
+          pj.insertAdjacentHTML('beforebegin', add);
+    }
+  }
+
+  // ---------- Крупная карточка ближайшего мероприятия в «Событиях» ----------
+  wraps.events = function (def) {
+    return {
+      render: function (a) {
+        var s = def.render(a), now = new Date(), seg = s.querySelector('.segm.vsw');
+        var ev = Store.list('events').filter(function (e) { return new Date(e.date) >= now; }).sort(function (x, y) { return new Date(x.date) - new Date(y.date); })[0];
+        if (!ev || !seg || !s.querySelector('.group')) return s;
+        var p = evPct(ev.id), n = UI.daysBetween(now, new Date(ev.date)), d = new Date(ev.date), cover = Store.get('covers', ev.id);
+        seg.insertAdjacentHTML('afterend', '<button class="nextev" data-go="event" data-arg="' + ev.id + '" style="--u:' + Units.color(ev.unitId) + '">' +
+          (cover ? '<img src="' + esc(cover.data) + '" alt="">' : '') +
+          '<span class="nk">Ближайшее</span><b class="nt">' + esc(ev.title) + '</b>' +
+          '<span class="nm">' + UI.longDate(d) + ', ' + hm(d) + (ev.place ? ' · ' + esc(ev.place) : '') + '</span>' +
+          '<span class="nf"><span class="nc"><b class="num">' + (n === 0 ? 'Сегодня' : n === 1 ? 'Завтра' : n) + '</b>' + (n > 1 ? UI.plural(n, 'день', 'дня', 'дней') : '') + '</span>' +
+          (p.total ? '<span class="np"><span class="progress"><i style="width:' + Math.round(p.done / p.total * 100) + '%"></i></span>готово ' + p.done + ' из ' + p.total + '</span>' : '') + '</span></button>');
+        return s;
+      }
+    };
+  };
+
+  // ---------- Задачи: прогресс недели, метка отдела, мягкая подсветка просроченных ----------
+  // Строки задач рисует tasks.js; здесь только дополняем их цветом подразделения.
+  function paintRows(root) {
+    var now = new Date();
+    root.querySelectorAll('.row [data-done]').forEach(function (b) {
+      var t = Store.get('tasks', b.dataset.done), r = b.closest('.row');
+      if (!t || r.dataset.u) return;
+      r.dataset.u = t.unitId; r.style.setProperty('--u', Units.color(t.unitId));
+      r.classList.add('trow');
+      if (UI.isOverdue(t, now)) r.classList.add('tlate');
+    });
+  }
+  wraps.tasks = function (def) {
+    return {
+      render: function (a) {
+        var s = def.render(a), me = App.me(), now = new Date();
+        var wk = Tasks.pick('mine', me).filter(function (t) { return Math.abs(UI.daysBetween(now, new Date(t.deadline))) <= 7; });
+        var d = wk.filter(function (t) { return t.status === 'done'; }).length, pct = wk.length ? d / wk.length : 0;
+        var chips = s.querySelector('.chips');
+        if (chips && wk.length) chips.insertAdjacentHTML('afterend', '<div class="wkbar"><div class="wkt"><b>Моя неделя</b><span class="num">' + d + ' из ' + wk.length + '</span></div>' +
+          '<span class="progress"><i style="width:' + Math.max(3, Math.round(pct * 100)) + '%"></i></span>' +
+          '<small>' + (pct === 1 ? 'Всё готово — отличная неделя' : pct >= .5 ? 'Больше половины позади' : 'Неделя только набирает ход') + '</small></div>');
+        paintRows(s);
+        return s;
+      }
+    };
+  };
+
+  // ---------- Карточка задачи: шапка с отсчётом, шаги статуса, комментарии как чат ----------
+  wraps.task = function (def) {
+    return {
+      tab: def.tab,
+      render: function (id) {
+        var s = def.render(id), t = Store.get('tasks', id), me = App.me();
+        if (!t) return s;
+        var now = new Date(), d = new Date(t.deadline), n = UI.daysBetween(now, d), late = UI.isOverdue(t, now), done = t.status === 'done';
+        var u = Units.unit(t.unitId), ev = t.eventId && Store.get('events', t.eventId);
+        var big = done ? 'Готово' : late ? 'Просрочено' : n === 0 ? 'Сегодня' : n === 1 ? 'Завтра' : n + ' ' + UI.plural(n, 'день', 'дня', 'дней');
+        var cap = done ? 'задача закрыта' : late ? (n < 0 ? 'на ' + -n + ' ' + UI.plural(-n, 'день', 'дня', 'дней') : 'срок был в ' + hm(d)) : n <= 1 ? 'до ' + hm(d) : 'до срока';
+        var first = s.querySelector('.scroll > .card');
+        if (first) {
+          first.classList.add('tcard');
+          first.insertAdjacentHTML('beforebegin', '<div class="thero' + (late ? ' bad' : done ? ' ok' : '') + '" style="--u:' + Units.color(t.unitId) + '">' +
+            '<span class="tu">' + esc(u ? u.name : 'Задача') + (ev ? ' · ' + esc(ev.title) : '') + '</span>' +
+            '<h2>' + esc(t.title) + '</h2><div class="tcd"><b class="num">' + big + '</b><span>' + cap + '</span></div></div>');
+          var h = first.querySelector('h2'); if (h) h.remove();
+          var tg = first.querySelector('.tag.late'); if (tg) tg.remove();
+          var sg = first.querySelector('.segm'); if (sg) sg.classList.add('steps');
+        }
+        // Если кнопки статуса недоступны, прокрутку надо уметь сфокусировать с клавиатуры.
+        var sc = s.querySelector('.scroll'); if (sc) sc.tabIndex = 0;
+        s.querySelectorAll('.comment').forEach(function (c) { var w = c.querySelector('small'); if (w && w.textContent.indexOf('Ты') === 0) c.classList.add('me'); });
+        return s;
+      }
+    };
+  };
+
+  // ---------- Объявления: заметные важные, полоска «прочитали», кнопка во всю ширину ----------
+  wraps.news = function (def) {
+    return {
+      render: function (a) {
+        var s = def.render(a);
+        s.querySelectorAll('.scroll > .card').forEach(function (c) {
+          if (c.querySelector('.tag.gold')) c.classList.add('ncard', 'imp');
+          else c.classList.add('ncard');
+          var l = c.querySelector('[data-go=reads]'), m = l && l.textContent.match(/(\d+) из (\d+)/);
+          if (m) l.insertAdjacentHTML('beforebegin', '<span class="rdbar"><span class="progress"><i style="width:' + Math.round(m[1] / (m[2] || 1) * 100) + '%"></i></span></span>');
+        });
+        return s;
+      }
+    };
+  };
+
+  // ---------- Профиль: мой вклад за 4 недели ----------
+  wraps.profile = function (def) {
+    return {
+      tab: def.tab,
+      render: function (a) {
+        var s = def.render(a), me = App.me(), now = new Date(), tiles = s.querySelector('.tiles');
+        if (!tiles) return s;
+        var weeks = [3, 2, 1, 0].map(function (w) {
+          return Tasks.pick('mine', me).filter(function (t) {
+            if (t.status !== 'done') return false;
+            var ago = Math.floor((now - new Date(t.doneAt || t.deadline)) / (7 * DAY));
+            return ago === w;
+          }).length;
+        });
+        var max = Math.max(1, Math.max.apply(null, weeks)), total = weeks.reduce(function (x, y) { return x + y; }, 0);
+        var evN = Store.list('events').filter(function (e) { return new Date(e.date) < now && (e.ownerUid === me.id || Store.get('going', e.id + '_' + me.id) || Store.list('tasks').some(function (t) { return t.eventId === e.id && t.assigneeUid === me.id; })); }).length;
+        tiles.insertAdjacentHTML('afterend', '<div class="card contrib"><h2>Мой вклад <span class="hint">за 4 недели</span></h2>' +
+          (total ? '<div class="bars" role="img" aria-label="Закрыто задач по неделям: ' + weeks.join(', ') + '">' + weeks.map(function (n, i) {
+            return '<span class="bw"><span class="bn num">' + n + '</span><i style="height:' + Math.max(6, n / max * 100) + '%"' + (i === 3 ? ' class="now"' : '') + '></i><small>' + ['3 нед. назад', '2 нед. назад', 'прошлая', 'эта'][i] + '</small></span>';
+          }).join('') + '</div>' : '<p class="cempty"><svg class="i"><use href="#ok"/></svg>Закрой первую задачу — здесь появится график по неделям.</p>') + '<p class="hint">Закрыто ' + total + ' ' + UI.plural(total, 'задача', 'задачи', 'задач') + ', участие в ' + evN + ' ' + UI.plural(evN, 'мероприятии', 'мероприятиях', 'мероприятиях') + '.</p></div>');
+        return s;
+      }
+    };
+  };
+
+  // ---------- Пустые экраны: календарный листок вместо кружка и одна кнопка «что сделать» ----------
+  // Кнопка зависит от прав: создать может руководитель, остальным — куда пойти дальше.
+  function emptyAction(title, me) {
+    var mg = Units.canManageAny(me);
+    return {
+      'Задач нет': mg ? ['newtask', 'Создать задачу'] : ['events', 'Посмотреть мероприятия'],
+      'Пока ничего не закрыто': ['tasks', 'К моим задачам'],
+      'Мероприятий пока нет': mg ? ['fromtpl', 'Создать мероприятие'] : ['propose', 'Предложить мероприятие'],
+      'Пока нет': ['events', 'Выбрать мероприятие'],
+      'Пока пусто': ['events', 'Открыть мероприятия'],
+      'Объявлений нет': Units.canAnnounce(me) ? ['newnews', 'Написать объявление'] : null,
+      'Ничего не нашлось': null
+    }[title] || null;
+  }
+  function paintEmpty(root) {
+    var me = App.me(); if (!me) return;
+    root.querySelectorAll('.empty:not([data-lab])').forEach(function (e) {
+      e.dataset.lab = '1';
+      var ico = e.querySelector('.eico'), b = e.querySelector('b');
+      if (ico) ico.outerHTML = '<span class="eleaf" aria-hidden="true"><span class="eband"></span>' + (ico.querySelector('svg') ? ico.querySelector('svg').outerHTML : '') + '</span>';
+      var a = b && emptyAction(b.textContent, me);
+      if (a && !e.classList.contains('sm')) e.insertAdjacentHTML('beforeend', '<button class="btn eact" data-go="' + a[0] + '">' + a[1] + '</button>');
+      else if (a) e.insertAdjacentHTML('beforeend', '<button class="link eact" data-go="' + a[0] + '">' + a[1] + '</button>');
+    });
+  }
+
+  // Объявления: сколько прочитали — видно всем, а не только автору.
+  function paintReads(root) {
+    root.querySelectorAll('.ncard:not([data-rd])').forEach(function (c) {
+      c.dataset.rd = '1';
+      var ack = c.querySelector('[data-ack]'), okTag = c.querySelector('.tag.ok');
+      if (c.querySelector('.rdbar') || !(ack || okTag)) return;
+      var ann = Store.list('announcements').filter(function (x) { return c.innerText.indexOf(x.title) >= 0; })[0];
+      if (!ann) return;
+      var all = Store.list('members').filter(function (m) { return m.status === 'active' && m.id !== ann.authorUid; });
+      var rd = all.filter(function (m) { return Store.get('reads', ann.id + '_' + m.id); }).length;
+      (ack || okTag).insertAdjacentHTML('afterend', '<span class="rdbar"><span class="progress"><i style="width:' + Math.round(rd / (all.length || 1) * 100) + '%"></i></span><small>Прочитали ' + rd + ' из ' + all.length + '</small></span>');
+    });
+  }
+
+  // Строки задач, пустые экраны и отметки прочтения на любом экране — дорисовываем после показа.
+  new MutationObserver(function () { var v = document.getElementById('view'); paintRows(v); paintEmpty(v); paintReads(v); }).observe(document.getElementById('view'), { childList: true });
+
+})();
