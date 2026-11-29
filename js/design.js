@@ -500,6 +500,15 @@
     });
   }
 
+  // Системные полосы телефона (строка состояния сверху, панель жестов снизу) красятся цветом theme-color.
+  // Бордовый давал красные полосы над и под приложением — красим их в цвет нижнего меню текущей темы.
+  function syncBars() {
+    var m = document.querySelector('meta[name=theme-color]'), c = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
+    if (m && c) m.setAttribute('content', c);
+  }
+  new MutationObserver(syncBars).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  syncBars();
+
   // Строки задач, пустые экраны и отметки прочтения на любом экране — дорисовываем после показа.
   new MutationObserver(function () { var v = document.getElementById('view'); paintRows(v); paintEmpty(v); paintReads(v); }).observe(document.getElementById('view'), { childList: true });
 
