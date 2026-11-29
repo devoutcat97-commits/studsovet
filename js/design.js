@@ -35,6 +35,11 @@
       (n === '' ? '' : '<b class="num">' + n + '</b>') + '<span>' + label + '</span></button>';
   }
 
+  // Звезда из логотипа, упрощённая: фигурка с поднятой рукой и контур звезды — водяной знак в шапке.
+  var STAR = '<svg class="hstar" viewBox="0 0 512 512" aria-hidden="true"><circle class="h" cx="148" cy="143" r="25"/>' +
+    '<path class="s" pathLength="1000" d="M62 190L178 186Q206 148 222 95Q234 214 206 256Q172 300 136 374Q148 282 141 252Z"/>' +
+    '<path class="s" pathLength="1000" d="M245 76Q284 168 330 184L448 182Q352 236 336 280Q344 330 370 432Q300 364 226 340Q186 354 146 392Q182 348 226 328Q300 344 350 402Q324 322 324 280Q338 232 398 196L326 197Q270 172 245 76Z"/></svg>';
+
   // ---------- 1. «Мой день» вместо сводки ----------
   wraps.home = function (def) {
     return {
@@ -48,7 +53,7 @@
         var focus = mine[0];
         var nm = me.name.replace(/\s*\(.*?\)/g, '').trim().split(/\s+/)[0];
 
-        var html = '<div class="scroll"><header class="hero dayhero"><div class="htop"><span class="logo"><img src="icons/logo-128.png" alt="Логотип студсовета"></span>' +
+        var html = '<div class="scroll"><header class="hero dayhero">' + STAR + '<div class="htop"><span class="logo"><img src="icons/logo-128.png" alt="Логотип студсовета"></span>' +
           '<span class="hdate">' + UI.longDate(now) + '</span><button class="ib hb" data-go="search" aria-label="Поиск"><svg class="i"><use href="#search"/></svg></button></div>' +
           '<p class="hhi">' + UI.greeting(now) + ',</p><h1 class="hname">' + esc(nm) + '</h1>' +
           // Три цифры вместо длинной фразы: читается за секунду.
@@ -83,22 +88,12 @@
               : '<button class="row tl' + (past ? ' past' : '') + '" data-go="event" data-arg="' + x.e.id + '"><span class="tt num">' + hm(x.d) + '</span><span class="tdot ev" style="--u:' + Units.color(x.e.unitId) + '"></span><span style="flex:1"><b>' + esc(x.e.title) + '</b><small>' + esc(x.e.place || 'Мероприятие') + '</small></span></button>';
           }).join('') || (rest.length ? '' : '<p class="hint" style="padding:8px 0 2px">На сегодня больше ничего</p>')) + '</div>';
 
-        // Дальше: ближайшие 7 дней одной компактной лентой.
-        var next = mine.filter(function (t) { var n = UI.daysBetween(now, new Date(t.deadline)); return t !== focus && n > 0 && n <= 7; }).map(function (t) { return { d: new Date(t.deadline), t: t }; })
-          .concat(evs.filter(function (e) { var n = UI.daysBetween(now, new Date(e.date)); return n > 0 && n <= 7; }).map(function (e) { return { d: new Date(e.date), e: e }; }))
-          .sort(function (a, b) { return a.d - b.d; }).slice(0, 6);
-        if (next.length) html += '<div class="card"><h2>Дальше на неделе <button class="link" data-go="tasks">Все задачи</button></h2>' + next.map(function (x) {
-          var p = UI.plate(x.d.toISOString()), u = x.e ? Units.color(x.e.unitId) : 'var(--text-2)';
-          return '<button class="row" data-go="' + (x.e ? 'event' : 'task') + '" data-arg="' + (x.e || x.t).id + '"><span class="plate u sm" style="--u:' + u + '"><b class="num">' + p.day + '</b>' + p.mon + '</span>' +
-            '<span style="flex:1"><b>' + esc((x.e || x.t).title) + '</b><small>' + (x.e ? 'Мероприятие · ' + hm(x.d) : 'Срок · ' + esc(UI.dueLabel(x.t.deadline, now))) + '</small></span></button>';
-        }).join('') + '</div>';
-
-        // Объявления, «Руководителям» и предложения — берём готовые карточки старой сводки.
-        var old = def.render(arg), keep = ['Объявления', 'Руководителям', 'Предложения мероприятий'];
+        // Неделя, мои задачи, мероприятия, объявления — карточки прежней сводки, оформленные новым стилем.
+        // Кольцо «Готово X из Y» не берём: те же цифры уже в плитках шапки.
+        var old = def.render(arg);
         var s = el(html + '</div></div>'), box = s.querySelector('.home');
         old.querySelectorAll('.home > .card').forEach(function (c) {
-          var h = c.querySelector('h2');
-          if (h && keep.some(function (k) { return h.textContent.indexOf(k) === 0; })) box.appendChild(c);
+          if (!c.classList.contains('stat')) box.appendChild(c);
         });
         Tasks.bindChecks(s, me);
         Events.bindDecisions(s, me);
@@ -388,6 +383,7 @@
         if (chips && wk.length) chips.insertAdjacentHTML('afterend', '<div class="wkbar"><div class="wkt"><b>Моя неделя</b><span class="num">' + d + ' из ' + wk.length + '</span></div>' +
           '<span class="progress"><i style="width:' + Math.max(3, Math.round(pct * 100)) + '%"></i></span>' +
           '<small>' + (pct === 1 ? 'Всё готово — отличная неделя' : pct >= .5 ? 'Больше половины позади' : 'Неделя только набирает ход') + '</small></div>');
+        s.querySelectorAll('.chips .chip').forEach(function (c) { c.textContent = c.textContent.replace('Подразделения', 'Отделы'); });
         paintRows(s);
         return s;
       }

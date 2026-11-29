@@ -266,3 +266,29 @@ body{letter-spacing:-.003em;-webkit-font-smoothing:antialiased;text-rendering:op
 /* Без второго листа и поворота: был заметен как наслоение. */
 .eleaf{transform:none;overflow:hidden}.eleaf:after{display:none}
 .day small,.calg small{text-transform:none;letter-spacing:0}
+
+/* Звезда из логотипа — тихий водяной знак в шапке сводки */
+.dayhero{position:relative;overflow:hidden}
+.dayhero>*:not(.hstar){position:relative}
+.hstar{position:absolute;right:-56px;top:8px;width:248px;height:248px;fill:#fff;opacity:.09;pointer-events:none}
+@media (prefers-reduced-motion:no-preference){.enter .hstar{animation:fade .8s var(--ease) both}}
+
+/* Категории задач — в одну строку без прокрутки, с ровными промежутками */
+.chips{overflow:visible;gap:6px}
+.chips .chip{flex:1 1 auto;padding:0 10px;text-align:center;font-size:14px;white-space:nowrap}
+@media (max-width:359px){.chips{gap:4px;padding-left:12px;padding-right:12px}.chips .chip{padding:0 6px;font-size:13px}}
+/* Прошедшее в ленте дня — приглушённый цвет вместо прозрачности: так контраст остаётся достаточным */
+.tl.past{opacity:1}.tl.past b{color:var(--text-2);font-weight:400}.tl.past .tdot{opacity:.6}
+
+/* Звезда из логотипа — крупный тихий водяной знак в правом верхнем углу.
+   Появляется одним плавным движением: проявляется, чуть доворачивается и садится на место.
+   Без прорисовки контура — её штрихи в конце давали рывок. */
+.hstar{width:300px;height:300px;right:-72px;top:-28px;opacity:1;fill:rgba(255,255,255,.09);overflow:visible;transform-origin:70% 30%}
+.hstar .s,.hstar .h{fill:inherit;stroke:none}
+@media (prefers-reduced-motion:no-preference){
+  .enter .hstar{animation:star-in 2.2s .1s cubic-bezier(.16,1,.3,1) both}
+  .enter .hstar .s,.enter .hstar .h{animation:none}
+}
+@keyframes star-in{from{opacity:0;transform:rotate(-8deg) scale(.94)}}
+@media (max-width:359px){.hstar{width:256px;height:256px;right:-72px;top:-20px}}
+.dayhero .hstats{z-index:1}
