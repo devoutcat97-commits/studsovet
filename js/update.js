@@ -3,7 +3,8 @@
   'use strict';
 
   // При выкатке меняем версию и список: окно покажется каждому один раз.
-  var VERSION = '1.2';
+  // VERSION видна в «Ещё»; NEWS_FOR меняем, только когда есть что показать: ради мелких исправлений окно не открываем.
+  var VERSION = '1.2.1', NEWS_FOR = '1.2';
   var NEWS = [
     ['home', 'Новая «Сводка»: главное на сегодня, лента дня и неделя.'],
     ['users', 'Задачу можно поставить сразу нескольким людям — у каждого будет своя.'],
@@ -16,11 +17,11 @@
   ];
   var KEY = 'ss:seen-version', had = 'serviceWorker' in navigator && !!navigator.serviceWorker.controller, checking = false;
 
-  function seen(v) { try { if (v) localStorage.setItem(KEY, v); return localStorage.getItem(KEY); } catch (e) { return VERSION; } }
+  function seen(v) { try { if (v) localStorage.setItem(KEY, v); return localStorage.getItem(KEY); } catch (e) { return NEWS_FOR; } }
 
   function whatsNew() {
     if (document.querySelector('dialog[open]')) return;
-    seen(VERSION);
+    seen(NEWS_FOR);
     var d = document.createElement('dialog');
     d.className = 'dlg whats'; d.setAttribute('aria-labelledby', 'wnt');
     d.innerHTML = '<h2 class="dt" id="wnt">Что нового</h2><ul tabindex="0" aria-label="Список изменений">' + NEWS.map(function (n) {
@@ -74,8 +75,8 @@
   // Окно показываем один раз и только на сводке вошедшему; новичку — нет: для него новое всё.
   function maybe() {
     var m = App.me();
-    if (!m || m.status !== 'active' || !document.querySelector('.dayhero') || seen() === VERSION) return;
-    if (m.at && Date.now() - new Date(m.at) < 864e5) return seen(VERSION);
+    if (!m || m.status !== 'active' || !document.querySelector('.dayhero') || seen() === NEWS_FOR) return;
+    if (m.at && Date.now() - new Date(m.at) < 864e5) return seen(NEWS_FOR);
     whatsNew();
   }
   new MutationObserver(function () { setTimeout(maybe, 900); }).observe(document.getElementById('view'), { childList: true });

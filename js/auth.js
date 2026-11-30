@@ -202,14 +202,18 @@
         (m.id !== me.id ? '<button class="btn ghost" type="button" name="left" style="color:var(--late)">Вышел(ла) из состава</button><p class="hint">Доступ закроется, его задачи останутся — передай их другим.</p>' : '') +
         '</form></div>');
       bindPositions(s);
-      var f = s.querySelector('form');
+      var f = s.querySelector('form'), orig = { name: m.name, can: f.can.checked, adm: f.adm && f.adm.checked, pos: JSON.stringify(readPositions(s)) };
       f.addEventListener('submit', function (e) {
         e.preventDefault();
-        var next = Object.assign({}, m, { name: f.name.value.trim() || m.name, canCreate: f.can.checked });
+        // Карточку мог за это время изменить другой: берём свежую и меняем только тронутое.
+        m = Store.get('members', id) || m;
+        var next = Object.assign({}, m);
+        if (f.name.value.trim() && f.name.value.trim() !== orig.name) next.name = f.name.value.trim();
+        if (f.can.checked !== orig.can) next.canCreate = f.can.checked;
         // Одно подразделение — одна должность: повтор строки не должен давать две.
         var seenU = {};
-        next.positions = readPositions(s).filter(function (p) { if (seenU[p.unitId]) return false; return seenU[p.unitId] = true; });
-        if (f.adm) next.isAdmin = f.adm.checked;
+        if (JSON.stringify(readPositions(s)) !== orig.pos) next.positions = readPositions(s).filter(function (p) { if (seenU[p.unitId]) return false; return seenU[p.unitId] = true; });
+        if (f.adm && f.adm.checked !== orig.adm) next.isAdmin = f.adm.checked;
         Units.derive(next);
         var others = Store.list('members').filter(function (x) { return x.id !== m.id && x.status === 'active'; });
         if (m.isAdmin && !next.isAdmin && !others.some(function (x) { return x.isAdmin; })) return fail(s, 'Это единственный администратор. Сначала назначь другого.');
@@ -240,7 +244,7 @@
         var left = Store.list('tasks').filter(function (t) { return t.assigneeUid === m.id && t.status !== 'done'; }).length;
         UI.confirm(m.name + ' больше не в составе? Доступ к приложению закроется.' + (left ? ' Останется невыполненных задач: ' + left + ' — передай их другим.' : ''), 'Закрыть доступ', true).then(function (ok) {
           if (!ok) return;
-          m.status = 'left'; m.leftAt = new Date().toISOString(); Store.put('members', m); App.go('people');
+          m = Store.get('members', id) || m; m.status = 'left'; m.leftAt = new Date().toISOString(); Store.put('members', m); App.go('people');
         });
       });
       return s;

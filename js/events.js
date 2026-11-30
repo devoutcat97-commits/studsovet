@@ -165,7 +165,7 @@
       if (!ev) return el(back('events', 'Мероприятие') + '<div class="empty"><b>Мероприятие не найдено</b>Возможно, его удалили.</div>');
       var d = new Date(ev.date), u = Units.unit(ev.unitId), owner = Store.get('members', ev.ownerUid);
       var ts = eventTasks(id).sort(function (a, b) { return new Date(a.deadline) - new Date(b.deadline); });
-      var pr = progress(id), can = canEditEvent(me, ev), cover = Store.get('covers', id);
+      var pr = progress(id), can = canEditEvent(me, ev) && !ev.deleted, cover = Store.get('covers', id);
       var files = Store.list('files').filter(function (f) { return f.eventId === id; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; });
       var s = el(back('events', 'Мероприятие') + '<div class="scroll">' +
         '<div class="cover u" style="--u:' + Units.color(ev.unitId) + '"><span class="cd">' + countdown(ev.date, now) + '</span>' + (cover ? '<img class="photo" src="' + esc(cover.data) + '" alt="Обложка мероприятия">' : '<img src="icons/logo-128.png" alt="">') +
@@ -177,7 +177,7 @@
           (ev.level ? '<svg class="i"><use href="#layers"/></svg><span>Уровень <b>' + esc(ev.level) + '</b></span>' : '') +
           (ev.format ? '<svg class="i"><use href="#users"/></svg><span>Формат участия <b>' + esc(ev.format) + '</b></span>' : '') +
           (ev.responsible ? '<svg class="i"><use href="#user"/></svg><span>По плану отвечает <b>' + esc(ev.responsible) + '</b></span>' : '') + '</div></div>' : '') +
-        goingCard(ev, me, now) +
+        (ev.deleted ? '' : goingCard(ev, me, now)) +
         (ev.idea ? '<div class="card"><p style="font-size:15px">' + esc(ev.idea) + '</p></div>' : '') +
         '<div class="card"><h2>Подготовка <span class="num" style="font-weight:500;font-size:14px;color:var(--text-2)">' + pr.done + ' из ' + pr.total + '</span></h2>' +
         (pr.total ? '<div class="progress" style="margin-bottom:6px"><i style="width:' + Math.round(pr.done / pr.total * 100) + '%"></i></div>' : '') +
@@ -205,7 +205,8 @@
         else Store.put('going', { id: key, eventId: id, uid: me.id, at: new Date().toISOString() });
         App.show();
       });
-      s.querySelector('#icsbtn').addEventListener('click', function () { ics(ev); });
+      var ib = s.querySelector('#icsbtn');
+      if (ib) ib.addEventListener('click', function () { ics(ev); });
       var msg = function (t) { var m = s.querySelector('#fmsg'); m.textContent = t; m.classList.add('late'); };
       var ci = s.querySelector('#coverin');
       if (ci) ci.addEventListener('change', function () {
@@ -265,8 +266,9 @@
         '<label class="f">Описание <span class="hint">необязательно</span><textarea class="inp" name="idea" rows="4" maxlength="1000">' + esc(ev.idea || '') + '</textarea></label>' +
         '<p class="hint late" id="err" hidden></p><button class="btn">Сохранить</button></form></div>');
       var f = s.querySelector('form'), box = s.querySelector('#shiftl');
+      var orig = { title: ev.title, place: ev.place || '', idea: ev.idea || '', unit: ev.unitId, owner: boss ? f.owner.value : '', date: ev.date };
       var todo = eventTasks(id).filter(function (t) { return t.status !== 'done' && !t.deleted; });
-      function days() { return f.date.value ? UI.daysBetween(new Date(ev.date), new Date(f.date.value)) : 0; }
+      function days() { return f.date.value ? UI.daysBetween(new Date(orig.date), new Date(f.date.value)) : 0; }
       function hint() {
         var n = days(); box.hidden = !n || !todo.length;
         box.querySelector('span').textContent = 'Перенести сроки невыполненных задач (' + todo.length + ') на ' + Math.abs(n) + ' ' + UI.plural(Math.abs(n), 'день', 'дня', 'дней') + (n > 0 ? ' позже' : ' раньше');
@@ -275,19 +277,24 @@
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         if (!f.title.value.trim() || !f.date.value) { var err = s.querySelector('#err'); err.hidden = false; err.textContent = 'Нужны название и дата.'; return; }
-        var n = days(), unit = boss ? f.unit.value : ev.unitId, move = n && todo.length && f.shift.checked;
+        var cur = Store.get('events', id);
+        if (!cur || cur.deleted) { UI.toast('Мероприятие за это время удалили.'); return App.go('events'); }
+        var n = days(), unit = boss && f.unit.value !== orig.unit ? f.unit.value : cur.unitId, move = n && todo.length && f.shift.checked;
         // Сначала задачи: после смены подразделения права на них могли бы уже не действовать.
         eventTasks(id).forEach(function (t) {
           var shift = move && t.status !== 'done';
           if (!shift && t.unitId === unit) return;
           if (shift) { var d = new Date(t.deadline); d.setDate(d.getDate() + n); t.deadline = d.toISOString(); }
-          if (t.unitId === ev.unitId) t.unitId = unit;
+          if (t.unitId === cur.unitId) t.unitId = unit;
           Store.put('tasks', t);
         });
-        ev.title = f.title.value.trim(); ev.place = f.place.value.trim(); ev.idea = f.idea.value.trim();
-        if (f.date.value !== was) ev.date = new Date(f.date.value).toISOString();
-        if (boss) { ev.unitId = unit; if (f.owner.value !== ev.ownerUid) { ev.ownerUid = f.owner.value; ev.responsible = ''; } }
-        Store.put('events', ev);
+        // Меняем только тронутые поля: остальное мог за это время поправить другой.
+        if (f.title.value.trim() !== orig.title) cur.title = f.title.value.trim();
+        if (f.place.value.trim() !== orig.place) cur.place = f.place.value.trim();
+        if (f.idea.value.trim() !== orig.idea) cur.idea = f.idea.value.trim();
+        if (f.date.value !== was) cur.date = new Date(f.date.value).toISOString();
+        if (boss) { cur.unitId = unit; if (f.owner.value !== orig.owner) { cur.ownerUid = f.owner.value; cur.responsible = ''; } }
+        Store.put('events', cur);
         UI.toast(move ? 'Сохранено, перенесено задач: ' + todo.length : 'Мероприятие сохранено');
         App.go('event', ev.id);
       });
@@ -310,6 +317,7 @@
 
   // В корзину и обратно: помечаем мероприятие и его задачи, ничего не стираем.
   function trash(ev, me, on) {
+    ev = Store.get('events', ev.id) || ev;
     var at = new Date().toISOString();
     Store.list('tasks', true).forEach(function (t) {
       if (t.eventId !== ev.id) return;
@@ -445,7 +453,8 @@
     p.status = ok ? 'approved' : 'rejected'; p.decidedBy = me.id; p.decidedAt = new Date().toISOString();
     var ev = null;
     if (ok) {
-      ev = Store.put('events', { title: p.title, date: p.date, place: '', idea: p.idea, unitId: p.toUnitId, ownerUid: p.authorUid, proposalId: p.id });
+      // Постоянный номер: если одобрят двое сразу, мероприятие всё равно будет одно.
+      ev = Store.put('events', { id: 'pr-' + p.id, title: p.title, date: p.date, place: '', idea: p.idea, unitId: p.toUnitId, ownerUid: p.authorUid, proposalId: p.id });
       p.eventId = ev.id;
     }
     Store.put('proposals', p);

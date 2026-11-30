@@ -27,7 +27,8 @@
   function unitTitle(id) { var u = Units.unit(id); return !u ? '' : u.id === 'lead' ? 'Студенческий совет' : u.name; }
   function units(me) { return Units.all.filter(function (u) { return Units.canBrief(me) || (me.heads || []).indexOf(u.id) >= 0 || Units.canManage(me, u.id); }); }
   function events(month, unit) {
-    var from = new Date(month.y, month.m, 1), to = new Date(month.y, month.m + 1, 1);
+    // В отчёт идёт только прошедшее: иначе будущее мероприятие попадало бы в него как «состоялось».
+    var from = new Date(month.y, month.m, 1), to = new Date(Math.min(new Date(month.y, month.m + 1, 1), new Date()));
     return Store.list('events').filter(function (e) { var d = new Date(e.date); return d >= from && d < to && (unit === 'all' || e.unitId === unit); })
       .sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
   }
@@ -84,7 +85,7 @@
             '<span class="impf"><input class="inp" type="number" min="0" inputmode="numeric" data-f="attendees" data-id="' + e.id + '" value="' + (e.attendees || '') + '" placeholder="Участников"' + (ed ? '' : ' disabled') + ' aria-label="Количество участников">' +
             '<input class="inp" type="url" data-f="link" data-id="' + e.id + '" value="' + esc(e.link || '') + '" placeholder="Ссылка на публикацию"' + (ed ? '' : ' disabled') + ' aria-label="Ссылка на публикацию"></span>' +
             '<textarea class="inp" rows="3" maxlength="3000" data-f="summary" data-id="' + e.id + '" placeholder="Что прошло: кто выступал, что делали, итоги — попадёт в описательную часть"' + (ed ? '' : ' disabled') + ' aria-label="Описание для отчёта">' + esc(e.summary || '') + '</textarea></span></div>';
-        }).join('') + '</div><p class="hint" style="margin:8px 18px 0">Жёлтым — не заполнены участники или описание. Поля сохраняются сами.</p>' : UI.empty('cal', 'В этом месяце мероприятий нет', 'Выбери другой месяц или объединение.')) +
+        }).join('') + '</div><p class="hint" style="margin:8px 18px 0">Жёлтым — не заполнены участники или описание. Поля сохраняются сами. Будущие мероприятия в отчёт не попадают.</p>' : UI.empty('cal', 'Прошедших мероприятий нет', 'Выбери другой месяц или объединение.')) +
         '<div style="padding:14px"><button class="btn" id="rdl"' + (list.length ? '' : ' disabled') + '>Скачать отчёт (Word)</button></div></div>';
       s.querySelector('#rm').addEventListener('change', function () { var p = this.value.split('-'); state.month = { y: +p[0], m: +p[1] }; App.show(); });
       s.querySelector('#ru').addEventListener('change', function () { state.unit = this.value; App.show(); });

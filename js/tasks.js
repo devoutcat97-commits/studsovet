@@ -47,6 +47,7 @@
       if (!canEdit(me, t)) return UI.toast('Отмечать может исполнитель или руководитель подразделения.');
       var prev = t.status, done = prev !== 'done';
       function apply(st) {
+        t = Store.get('tasks', t.id) || t;
         t.status = st; t.doneAt = st === 'done' ? new Date().toISOString() : null;
         justDone = st === 'done' ? t.id : null;
         setTimeout(function () { justDone = null; }, 800);
@@ -131,6 +132,7 @@
         '<button class="send" aria-label="Отправить"><svg class="i"><use href="#send"/></svg></button></form>');
       s.querySelector('.segm').addEventListener('click', function (e) {
         var b = e.target.closest('[data-st]'); if (!b || b.disabled) return;
+        t = Store.get('tasks', id) || t;
         if (t.status === b.dataset.st) return;
         t.status = b.dataset.st; t.doneAt = t.status === 'done' ? new Date().toISOString() : null;
         Store.put('tasks', t); App.show();
@@ -139,8 +141,9 @@
       if (td) td.addEventListener('click', function () {
         UI.confirm('Удалить задачу «' + t.title + '»?', 'Удалить', true).then(function (ok) {
           if (!ok) return;
+          t = Store.get('tasks', id) || t;
           t.deleted = true; Store.put('tasks', t);
-          UI.toast('Задача удалена', 'Вернуть', function () { t.deleted = false; Store.put('tasks', t); App.show(); });
+          UI.toast('Задача удалена', 'Вернуть', function () { t = Store.get('tasks', id) || t; t.deleted = false; Store.put('tasks', t); App.show(); });
           App.go(t.eventId ? 'event' : 'tasks', t.eventId || null);
         });
       });
@@ -215,12 +218,19 @@
         '<label class="f">Срок<input class="inp" type="datetime-local" name="deadline" required value="' + local + '"></label>' +
         '<label class="f">Подробности <span class="hint">необязательно</span><textarea class="inp" name="details" rows="4" maxlength="2000">' + esc(t.details || '') + '</textarea></label>' +
         '<p class="hint late" id="err" hidden></p><button class="btn">Сохранить</button></form></div>');
-      var f = s.querySelector('form');
+      var f = s.querySelector('form'), was = { title: t.title, who: f.who.value, deadline: local, details: t.details || '' };
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         if (!f.title.value.trim() || !f.deadline.value) { var err = s.querySelector('#err'); err.hidden = false; err.textContent = 'Нужны название и срок.'; return; }
-        var moved = f.who.value !== t.assigneeUid;
-        t.title = f.title.value.trim(); t.assigneeUid = f.who.value; t.deadline = new Date(f.deadline.value).toISOString(); t.details = f.details.value.trim();
+        // Пока форма была открыта, задачу мог изменить другой: берём свежую и меняем только тронутые поля.
+        var cur = Store.get('tasks', id);
+        if (!cur || cur.deleted) { UI.toast('Задачу за это время удалили.'); return App.go('tasks'); }
+        var moved = f.who.value !== was.who;
+        if (f.title.value.trim() !== was.title) cur.title = f.title.value.trim();
+        if (moved) cur.assigneeUid = f.who.value;
+        if (f.deadline.value !== was.deadline) cur.deadline = new Date(f.deadline.value).toISOString();
+        if (f.details.value.trim() !== was.details) cur.details = f.details.value.trim();
+        t = cur;
         Store.put('tasks', t);
         if (moved && window.Push) Push.notify('task', t.id);
         UI.toast('Задача сохранена');

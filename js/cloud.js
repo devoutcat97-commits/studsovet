@@ -7,6 +7,7 @@
   var emu = /[?&]emu\b/.test(location.search);
   var cfg = emu ? { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-studsovet' } : window.CLOUD_CONFIG;
   var auth, db, unsubs = [], meUnsub = null, reqUnsub = null, waitNet = null, meJson = '';
+  var base = {}; // какой запись пришла из базы: с ней сравниваем при сохранении
   // Состояние входа: 'loading' | 'out' | 'apply' | 'wait' | 'left' | 'in'
   var state = cfg ? 'loading' : 'demo';
 
@@ -30,11 +31,14 @@
     COLS.concat(extra).forEach(function (name) {
       unsubs.push(db.collection(name).onSnapshot(function (snap) {
         // Id попадает в разметку (data-arg и т. п.): документы с «чужими» символами в id не берём — защита от подстановки кода.
+        Object.keys(base).forEach(function (k) { if (k.indexOf(name + '/') === 0) delete base[k]; });
+        snap.docs.forEach(function (d) { base[name + '/' + d.id] = JSON.stringify(d.data()); });
         Store.load(name, snap.docs.filter(function (d) { return /^[\w-]+$/.test(d.id); }).map(function (d) { var x = d.data(); x.id = d.id; return x; }));
       }, function (e) { console.warn('sync', name, e.code); }));
     });
     OWN.forEach(function (name) {
       unsubs.push(db.collection(name).doc(auth.currentUser.uid).onSnapshot(function (d) {
+        if (d.exists) base[name + '/' + d.id] = JSON.stringify(d.data()); else delete base[name + '/' + d.id];
         Store.load(name, d.exists ? [Object.assign({ id: d.id }, d.data())] : []);
       }, function () {}));
     });
@@ -46,6 +50,7 @@
     clearTimeout(waitNet); meJson = '';
     if (reqUnsub) { reqUnsub(); reqUnsub = null; }
     if (!user) {
+      base = {};
       // После выхода данные не должны оставаться в памяти: телефоном может пользоваться другой.
       COLS.concat(OWN, ['requests', 'leads', 'bugs']).forEach(function (n) { Store.load(n, []); });
       Store.setting('me', null); return setState('out');
@@ -74,6 +79,7 @@
       // Пришли только служебные пометки (сохранено/не сохранено) — перерисовывать нечего.
       var js = JSON.stringify(m); if (state === 'in' && js === meJson) return; meJson = js;
       if (m.status !== 'active') { stopSync(); return setState('left'); }
+      base['members/' + d.id] = JSON.stringify(d.data());
       Store.load('members', [m].concat(Store.list('members').filter(function (x) { return x.id !== m.id; })));
       if (state !== 'in') sync(m);
       state = 'in'; App.show();
@@ -86,9 +92,22 @@
       // Поле id храним в имени документа, внутри не дублируем.
       write: function (name, rec) {
         var copy = Object.assign({}, rec); delete copy.id;
-        db.collection(name).doc(rec.id).set(copy).catch(function (e) { UI.toast('Не сохранилось: нет прав или нет сети (' + e.code + ').'); });
+        // Пишем только изменённые поля: иначе правка одного человека затирала бы правку другого,
+        // а отметка, сделанная без сети, отклонялась бы, если запись за это время изменили.
+        var ref = db.collection(name).doc(rec.id), old = base[name + '/' + rec.id], job;
+        if (old) {
+          var was = JSON.parse(old), diff = {};
+          Object.keys(Object.assign({}, was, copy)).forEach(function (k) {
+            if (JSON.stringify(was[k]) === JSON.stringify(copy[k])) return;
+            diff[k] = copy[k] === undefined ? firebase.firestore.FieldValue.delete() : copy[k];
+          });
+          if (!Object.keys(diff).length) return;
+          job = ref.update(diff);
+        } else job = ref.set(copy);
+        base[name + '/' + rec.id] = JSON.stringify(copy);
+        job.catch(function (e) { UI.toast('Не сохранилось: нет прав или нет сети (' + e.code + ').'); });
       },
-      remove: function (name, key) { db.collection(name).doc(key).delete().catch(function (e) { UI.toast('Не удалилось (' + e.code + ').'); }); }
+      remove: function (name, key) { delete base[name + '/' + key]; db.collection(name).doc(key).delete().catch(function (e) { UI.toast('Не удалилось (' + e.code + ').'); }); }
     });
     loadScript(SDK + 'firebase-app-compat.js')
       .then(function () { return loadScript(SDK + 'firebase-auth-compat.js'); })

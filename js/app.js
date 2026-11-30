@@ -223,6 +223,16 @@
     }, 150);
   });
 
+  // Приложение может быть открыто ночью: в новый день «сегодня» и сроки должны пересчитаться.
+  var day = new Date().toDateString();
+  function newDay() {
+    var d = new Date().toDateString();
+    if (d === day || document.hidden || document.querySelector('dialog[open]') || view.querySelector('form.form')) return;
+    day = d; refresh();
+  }
+  document.addEventListener('visibilitychange', newDay);
+  setInterval(newDay, 60000);
+
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
   }
