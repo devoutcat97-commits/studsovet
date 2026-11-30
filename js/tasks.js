@@ -76,6 +76,8 @@
       }).join('');
       var body = '';
       if (filter === 'done') {
+        // Свежие сверху: старые закрытые задачи ищут редко.
+        g.done.sort(function (a, b) { return new Date(b.doneAt || b.deadline) - new Date(a.doneAt || a.deadline); });
         body = g.done.length ? '<div class="card">' + g.done.map(function (t) { return row(t, now); }).join('') + '</div>'
           : UI.empty('ok', 'Пока ничего не закрыто', 'Отмечай задачи галочкой, и они появятся здесь.');
       } else {
@@ -101,7 +103,7 @@
     tab: 'tasks',
     render: function (id) {
       var me = App.me(), now = new Date(), t = Store.get('tasks', id);
-      if (!t) return el('<div class="bar"><button class="ib" data-go="tasks" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Задача</h1></div><div class="empty"><b>Задача не найдена</b>Возможно, её удалили.</div>');
+      if (!t || t.deleted) return el('<div class="bar"><button class="ib" data-go="tasks" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Задача</h1></div><div class="empty"><b>Задача не найдена</b>Возможно, её удалили.</div>');
       var ev = t.eventId && Store.get('events', t.eventId), u = Units.unit(t.unitId);
       var late = UI.isOverdue(t, now), d = new Date(t.deadline);
       var lateDays = -UI.daysBetween(now, d);
@@ -203,7 +205,7 @@
     render: function (id) {
       var me = App.me(), t = Store.get('tasks', id);
       var head = '<div class="bar"><button class="ib" data-go="task" data-arg="' + (t ? t.id : '') + '" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Изменить задачу</h1></div>';
-      if (!t || !canManageTask(me, t)) return el(head + UI.empty('tasks', 'Нет прав', 'Менять задачу может руководитель подразделения или ответственный за мероприятие.'));
+      if (!t || t.deleted || !canManageTask(me, t)) return el(head + UI.empty('tasks', 'Нет прав', 'Менять задачу может руководитель подразделения или ответственный за мероприятие.'));
       var people = Store.list('members').filter(function (m) { return m.status === 'active'; });
       var gone = !people.some(function (m) { return m.id === t.assigneeUid; });
       var d = new Date(t.deadline), local = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var esc = UI.esc, last = '';
+  var esc = UI.esc, last = '', lastMe = null;
 
   function hit(q, parts) { return parts.join(' ').toLowerCase().indexOf(q) >= 0; }
   function mark(text, q) {
@@ -36,6 +36,7 @@
   App.screen('search', {
     tab: 'home',
     render: function () {
+      if (lastMe !== Store.setting('me')) { last = ''; lastMe = Store.setting('me'); }
       var s = document.createElement('section');
       s.className = 'screen on';
       s.innerHTML = '<div class="bar"><button class="ib" data-go="home" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button>' +

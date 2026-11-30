@@ -121,13 +121,13 @@
     }
   });
 
-  function stateScreen(icon, title, text) {
+  function stateScreen(icon, title, text, retry) {
     return {
       noTabs: true,
       render: function () {
         var s = el('<div class="center" style="text-align:center;align-items:center"><div class="plate big"><svg class="i" style="width:36px;height:36px"><use href="#' + icon + '"/></svg></div>' +
-          '<h1>' + title + '</h1><p>' + text + '</p><button class="btn ghost sm">Выйти</button></div>');
-        s.querySelector('button').addEventListener('click', function () { Cloud.signOut(); });
+          '<h1>' + title + '</h1><p>' + text + '</p>' + (retry ? '<button class="btn" data-retry>Повторить</button>' : '<button class="btn ghost sm">Выйти</button>') + '</div>');
+        s.querySelector('button').addEventListener('click', function () { if (retry) location.reload(); else Cloud.signOut(); });
         return s;
       }
     };
@@ -135,7 +135,7 @@
   App.screen('auth_wait', stateScreen('hour', 'Заявка отправлена', 'Как только председатель или заместитель её одобрит, здесь откроются задачи и мероприятия. Обычно это занимает до суток.'));
   App.screen('auth_left', stateScreen('user', 'Доступ закрыт', 'Ты больше не в составе студсовета в приложении. Если это ошибка, напиши председателю.'));
   App.screen('auth_loading', { noTabs: true, render: function () { return el(UI.skeleton()); } });
-  App.screen('auth_offline', stateScreen('alert', 'Нет связи', 'Не удалось загрузить приложение. Проверь интернет и обнови страницу.'));
+  App.screen('auth_offline', stateScreen('alert', 'Нет связи', 'Не удалось загрузить приложение. Проверь интернет и попробуй ещё раз.', true));
 
   // Люди и заявки (руководство)
   App.screen('people', {
@@ -197,7 +197,7 @@
         '<label class="consent"><input type="checkbox" name="can"' + (m.canCreate ? ' checked' : '') + '> Может создавать мероприятия и задачи (руководителям и главам не нужно)</label>' +
         (Units.canSetAdmin(me) ? '<label class="consent"><input type="checkbox" name="adm"' + (m.isAdmin ? ' checked' : '') + '> Администратор приложения</label>' : '') +
         '<p class="hint late err" hidden></p><button class="btn">Сохранить</button>' +
-        (m.email && window.Cloud && Cloud.enabled && Units.isTop(me) ? '<button class="btn ghost" type="button" name="pwlink">Скопировать ссылку для смены пароля</button><p class="hint">Если письмо не дошло (бывает с Mail.ru) — отправь ссылку участнику в Telegram. Ссылка одноразовая и действует около часа.</p>' : '') +
+        (m.email && window.Cloud && Cloud.enabled && Units.isTop(me) && (me.isAdmin || !Units.isTop(m)) ? '<button class="btn ghost" type="button" name="pwlink">Скопировать ссылку для смены пароля</button><p class="hint">Если письмо не дошло (бывает с Mail.ru) — отправь ссылку участнику в Telegram. Ссылка одноразовая и действует около часа.</p>' : '') +
         (m.email && window.Cloud && Cloud.enabled ? '<button class="btn ghost" type="button" name="pwreset">Отправить ссылку для смены пароля</button><p class="hint">Придёт на ' + esc(m.email) + '. Пригодится, если участник забыл пароль, а письмо со страницы входа не дошло.</p>' : '') +
         (m.id !== me.id ? '<button class="btn ghost" type="button" name="left" style="color:var(--late)">Вышел(ла) из состава</button><p class="hint">Доступ закроется, его задачи останутся — передай их другим.</p>' : '') +
         '</form></div>');
@@ -205,11 +205,18 @@
       var f = s.querySelector('form');
       f.addEventListener('submit', function (e) {
         e.preventDefault();
-        m.name = f.name.value.trim() || m.name;
-        m.positions = readPositions(s);
-        m.canCreate = f.can.checked;
-        if (f.adm) m.isAdmin = f.adm.checked;
-        Store.put('members', Units.derive(m)); App.go('people');
+        var next = Object.assign({}, m, { name: f.name.value.trim() || m.name, canCreate: f.can.checked });
+        // Одно подразделение — одна должность: повтор строки не должен давать две.
+        var seenU = {};
+        next.positions = readPositions(s).filter(function (p) { if (seenU[p.unitId]) return false; return seenU[p.unitId] = true; });
+        if (f.adm) next.isAdmin = f.adm.checked;
+        Units.derive(next);
+        var others = Store.list('members').filter(function (x) { return x.id !== m.id && x.status === 'active'; });
+        if (m.isAdmin && !next.isAdmin && !others.some(function (x) { return x.isAdmin; })) return fail(s, 'Это единственный администратор. Сначала назначь другого.');
+        if (Units.isTop(m) && !Units.isTop(next) && !others.some(Units.isTop)) return fail(s, 'Это единственный человек с правами руководства. Сначала назначь другого.');
+        var put = function () { Store.put('members', next); App.go('people'); };
+        if (m.id === me.id && Units.isTop(m) && !Units.isTop(next)) UI.confirm('Ты снимаешь с себя права руководства и не сможешь вернуть их сам(а). Продолжить?', 'Снять', true).then(function (ok) { if (ok) put(); });
+        else put();
       });
       if (f.pwlink) f.pwlink.addEventListener('click', function () {
         var b = this; b.disabled = true; b.textContent = 'Получаем ссылку…';
@@ -230,7 +237,8 @@
           .catch(function (e) { UI.toast(Cloud.human(e)); }).then(function () { b.disabled = false; });
       });
       if (f.left) f.left.addEventListener('click', function () {
-        UI.confirm(m.name + ' больше не в составе? Доступ к приложению закроется.', 'Закрыть доступ', true).then(function (ok) {
+        var left = Store.list('tasks').filter(function (t) { return t.assigneeUid === m.id && t.status !== 'done'; }).length;
+        UI.confirm(m.name + ' больше не в составе? Доступ к приложению закроется.' + (left ? ' Останется невыполненных задач: ' + left + ' — передай их другим.' : ''), 'Закрыть доступ', true).then(function (ok) {
           if (!ok) return;
           m.status = 'left'; m.leftAt = new Date().toISOString(); Store.put('members', m); App.go('people');
         });

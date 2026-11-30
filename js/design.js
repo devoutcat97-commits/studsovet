@@ -418,7 +418,7 @@
       tab: def.tab,
       render: function (id) {
         var s = def.render(id), t = Store.get('tasks', id), me = App.me();
-        if (!t) return s;
+        if (!t || t.deleted) return s;
         var now = new Date(), d = new Date(t.deadline), n = UI.daysBetween(now, d), late = UI.isOverdue(t, now), done = t.status === 'done';
         var u = Units.unit(t.unitId), ev = t.eventId && Store.get('events', t.eventId);
         var big = done ? 'Готово' : late ? 'Просрочено' : n === 0 ? 'Сегодня' : n === 1 ? 'Завтра' : n + ' ' + UI.plural(n, 'день', 'дня', 'дней');

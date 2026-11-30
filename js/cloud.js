@@ -6,7 +6,7 @@
   var SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
   var emu = /[?&]emu\b/.test(location.search);
   var cfg = emu ? { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-studsovet' } : window.CLOUD_CONFIG;
-  var auth, db, unsubs = [], meUnsub = null, reqUnsub = null;
+  var auth, db, unsubs = [], meUnsub = null, reqUnsub = null, waitNet = null, meJson = '';
   // Состояние входа: 'loading' | 'out' | 'apply' | 'wait' | 'left' | 'in'
   var state = cfg ? 'loading' : 'demo';
 
@@ -43,6 +43,7 @@
   function onUser(user) {
     stopSync();
     if (meUnsub) { meUnsub(); meUnsub = null; }
+    clearTimeout(waitNet); meJson = '';
     if (reqUnsub) { reqUnsub(); reqUnsub = null; }
     if (!user) {
       // После выхода данные не должны оставаться в памяти: телефоном может пользоваться другой.
@@ -50,12 +51,18 @@
       Store.setting('me', null); return setState('out');
     }
     Store.setting('me', user.uid);
-    meUnsub = db.collection('members').doc(user.uid).onSnapshot(function (d) {
+    meUnsub = db.collection('members').doc(user.uid).onSnapshot({ includeMetadataChanges: true }, function (d) {
       if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
+      // «Нет в памяти телефона» ещё не значит «нет в базе»: ждём ответа сервера, а без сети так и говорим.
+      if (!d.exists && d.metadata.fromCache) {
+        clearTimeout(waitNet); waitNet = setTimeout(function () { if (state === 'loading' || state === 'out') setState('offline'); }, 8000);
+        return;
+      }
+      clearTimeout(waitNet);
       if (!d.exists) {
         // Слушаем свою заявку: если её отклонили, человек увидит форму, а не вечное «отправлена».
-        if (!reqUnsub) reqUnsub = db.collection('requests').doc(user.uid).onSnapshot(function (r) {
-          if (state === 'in' || !auth.currentUser || auth.currentUser.uid !== user.uid) return;
+        if (!reqUnsub) reqUnsub = db.collection('requests').doc(user.uid).onSnapshot({ includeMetadataChanges: true }, function (r) {
+          if ((!r.exists && r.metadata.fromCache) || state === 'in' || !auth.currentUser || auth.currentUser.uid !== user.uid) return;
           var next = r.exists ? 'wait' : 'apply';
           if (state === 'wait' && next === 'apply') setTimeout(function () { if (state === 'apply') UI.toast('Заявку отклонили. Уточни у председателя и отправь ещё раз.'); }, 600);
           if (state !== next) setState(next);
@@ -64,6 +71,8 @@
       }
       if (reqUnsub) { reqUnsub(); reqUnsub = null; }
       var m = d.data(); m.id = d.id;
+      // Пришли только служебные пометки (сохранено/не сохранено) — перерисовывать нечего.
+      var js = JSON.stringify(m); if (state === 'in' && js === meJson) return; meJson = js;
       if (m.status !== 'active') { stopSync(); return setState('left'); }
       Store.load('members', [m].concat(Store.list('members').filter(function (x) { return x.id !== m.id; })));
       if (state !== 'in') sync(m);
@@ -121,6 +130,7 @@
     google: function () { return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); },
     reset: function (email) { return auth.sendPasswordResetEmail(email); },
     signOut: function () {
+      if (!auth) return location.reload();
       // Сначала отвязываем телефон от уведомлений, но без сети не ждём дольше 2 с.
       var off = window.Push && Push.enabled() && state === 'in' ? Push.disable().catch(function () {}) : Promise.resolve();
       return Promise.race([off, new Promise(function (r) { setTimeout(r, 2000); })]).then(function () {

@@ -350,3 +350,5 @@ body:has(.updbar) .composer{margin-bottom:76px}
 [data-theme=dark] .row>.toggle[aria-checked=true]{background:#B8393D}
 .row>.btn.sm{padding:0 14px;background:var(--brand);color:var(--on-brand);flex:none}.row>.btn.sm.ghost{background:var(--surface);color:var(--text);border:1.5px solid var(--line)}
 @media (max-width:359px){.row>span:has(>.btn){padding-left:0!important}.row>span>.btn.sm{flex:1;padding:0 8px}}
+/* Атрибут hidden должен прятать и те блоки, у которых задан свой display. */
+[hidden]{display:none!important}

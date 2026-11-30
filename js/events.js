@@ -194,6 +194,7 @@
         '<p class="hint" id="fmsg">' + (Store.isCloud() ? 'Файлы лежат в папке мероприятия на Google Диске студсовета, открыть их можно только через приложение. До 10 МБ.' : 'В демо-режиме файлы не загружаются.') + '</p></div>' +
         (ev.deleted ? '<div class="card"><p class="hint late">Мероприятие в корзине.</p></div>' : '') +
         (!ev.deleted && (ev.ownerUid === me.id || Units.isTop(me)) ? '<div class="card"><button class="row danger" id="evdel"><svg class="i"><use href="#trash"/></svg><span><b>Удалить мероприятие</b><small>Попадёт в корзину вместе с задачами, руководство сможет вернуть</small></span></button></div>' : '') +
+        (can && !ev.deleted ? '<div class="card"><button class="row" data-go="editevent" data-arg="' + ev.id + '"><svg class="i"><use href="#settings"/></svg><span style="flex:1"><b>Изменить мероприятие</b><small>Название, дата, место, ответственный</small></span><svg class="i"><use href="#next"/></svg></button></div>' : '') +
         (can && ts.length ? '<div class="card"><button class="row" id="savetpl" style="padding:4px 0"><svg class="i"><use href="#layers"/></svg><span><b>Сохранить как шаблон</b><small>Чек-лист со сроками «за N дней»</small></span></button></div>' : '') +
         '</div>');
       Tasks.bindChecks(s, me);
@@ -236,6 +237,59 @@
           Store.put('templates', { title: name.slice(0, 80), items: toTemplate(ev, ts) });
           UI.toast('Шаблон сохранён');
         });
+      });
+      return s;
+    }
+  });
+
+  // Правка мероприятия. Дату двигаем вместе со сроками невыполненных задач — если человек не снял галочку.
+  App.screen('editevent', {
+    tab: 'events',
+    render: function (id) {
+      var me = App.me(), ev = Store.get('events', id);
+      var head = '<div class="bar"><button class="ib" data-go="event" data-arg="' + (ev ? ev.id : '') + '" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Изменить мероприятие</h1></div>';
+      if (!ev || ev.deleted || !canEditEvent(me, ev)) return el(head + UI.empty('cal', 'Нет прав', 'Менять мероприятие может руководство, руководитель подразделения или ответственный.'));
+      // Подразделение и ответственного меняет только руководитель: иначе можно передать то, чем не управляешь.
+      var boss = Units.canManage(me, ev.unitId), units = Units.all.filter(function (u) { return Units.canManage(me, u.id); });
+      var people = Store.list('members').filter(function (m) { return m.status === 'active'; }), owner = Store.get('members', ev.ownerUid);
+      var gone = !people.some(function (m) { return m.id === ev.ownerUid; }), was = localInput(new Date(ev.date));
+      var opt = function (v, text, sel) { return '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(text) + '</option>'; };
+      var s = el(head + '<div class="scroll"><form class="form" novalidate>' +
+        '<label class="f">Название<input class="inp" name="title" maxlength="140" required value="' + esc(ev.title) + '"></label>' +
+        '<label class="f">Дата и время<input class="inp" type="datetime-local" name="date" required value="' + was + '"></label>' +
+        '<label class="consent" id="shiftl" hidden><input type="checkbox" name="shift" checked><span></span></label>' +
+        '<label class="f">Место <span class="hint">необязательно</span><input class="inp" name="place" maxlength="80" value="' + esc(ev.place || '') + '"></label>' +
+        (boss ? '<label class="f">Подразделение<select class="inp" name="unit">' + units.map(function (u) { return opt(u.id, u.name, u.id === ev.unitId); }).join('') + '</select></label>' +
+          '<label class="f">Ответственный<select class="inp" name="owner">' + (gone ? opt(ev.ownerUid || '', (owner ? owner.name : '—') + ' (не в составе)', true) : '') +
+          people.map(function (m) { return opt(m.id, m.name, m.id === ev.ownerUid); }).join('') + '</select></label>' : '') +
+        '<label class="f">Описание <span class="hint">необязательно</span><textarea class="inp" name="idea" rows="4" maxlength="1000">' + esc(ev.idea || '') + '</textarea></label>' +
+        '<p class="hint late" id="err" hidden></p><button class="btn">Сохранить</button></form></div>');
+      var f = s.querySelector('form'), box = s.querySelector('#shiftl');
+      var todo = eventTasks(id).filter(function (t) { return t.status !== 'done' && !t.deleted; });
+      function days() { return f.date.value ? UI.daysBetween(new Date(ev.date), new Date(f.date.value)) : 0; }
+      function hint() {
+        var n = days(); box.hidden = !n || !todo.length;
+        box.querySelector('span').textContent = 'Перенести сроки невыполненных задач (' + todo.length + ') на ' + Math.abs(n) + ' ' + UI.plural(Math.abs(n), 'день', 'дня', 'дней') + (n > 0 ? ' позже' : ' раньше');
+      }
+      f.date.addEventListener('input', hint); f.date.addEventListener('change', hint);
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!f.title.value.trim() || !f.date.value) { var err = s.querySelector('#err'); err.hidden = false; err.textContent = 'Нужны название и дата.'; return; }
+        var n = days(), unit = boss ? f.unit.value : ev.unitId, move = n && todo.length && f.shift.checked;
+        // Сначала задачи: после смены подразделения права на них могли бы уже не действовать.
+        eventTasks(id).forEach(function (t) {
+          var shift = move && t.status !== 'done';
+          if (!shift && t.unitId === unit) return;
+          if (shift) { var d = new Date(t.deadline); d.setDate(d.getDate() + n); t.deadline = d.toISOString(); }
+          if (t.unitId === ev.unitId) t.unitId = unit;
+          Store.put('tasks', t);
+        });
+        ev.title = f.title.value.trim(); ev.place = f.place.value.trim(); ev.idea = f.idea.value.trim();
+        if (f.date.value !== was) ev.date = new Date(f.date.value).toISOString();
+        if (boss) { ev.unitId = unit; if (f.owner.value !== ev.ownerUid) { ev.ownerUid = f.owner.value; ev.responsible = ''; } }
+        Store.put('events', ev);
+        UI.toast(move ? 'Сохранено, перенесено задач: ' + todo.length : 'Мероприятие сохранено');
+        App.go('event', ev.id);
       });
       return s;
     }

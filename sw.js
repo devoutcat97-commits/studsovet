@@ -1,24 +1,47 @@
 /* Работа без интернета: свои файлы берём из кэша, а в фоне обновляем.
    Запросы к Firebase и Apps Script не кэшируем — у них своя логика. */
-var CACHE = 'ss-v54';
-var FILES = ['./', 'index.html', 'css/styles.css?v=30', 'css/design.css?v=9', 'js/cloud-config.js?v=4', 'js/store.js?v=3', 'js/units.js?v=5', 'js/ui.js?v=8', 'js/seed.js?v=2', 'js/fx.js?v=1', 'js/app.js?v=14', 'js/design.js?v=7', 'js/update.js?v=1', 'js/tasks.js?v=10', 'js/files.js?v=2', 'js/events.js?v=18', 'js/news.js?v=14', 'js/auth.js?v=9', 'js/plan.js?v=3', 'js/report.js?v=2', 'js/lead.js?v=1', 'js/extra.js?v=7', 'js/search.js?v=2', 'js/push.js?v=2', 'js/cloud.js?v=11', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/logo-128.png', 'icons/badge-96.png', 'assets/report-template.docx?v=2'];
+var CACHE = 'ss-v55';
+var FILES = ['./', 'index.html', 'css/styles.css?v=30', 'css/design.css?v=11', 'js/cloud-config.js?v=4', 'js/store.js?v=3', 'js/units.js?v=5', 'js/ui.js?v=8', 'js/seed.js?v=2', 'js/fx.js?v=1', 'js/app.js?v=14', 'js/design.js?v=8', 'js/update.js?v=2', 'js/tasks.js?v=11', 'js/files.js?v=2', 'js/events.js?v=19', 'js/news.js?v=14', 'js/auth.js?v=10', 'js/plan.js?v=3', 'js/report.js?v=2', 'js/lead.js?v=1', 'js/extra.js?v=7', 'js/search.js?v=3', 'js/push.js?v=2', 'js/cloud.js?v=12', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/logo-128.png', 'icons/badge-96.png', 'assets/report-template.docx?v=2'];
+
+// Библиотеки Firebase: версия зашита в адрес, поэтому храним отдельно и не перекачиваем при каждом обновлении.
+var SDK = 'ss-sdk-10.14.1';
+var SDK_FILES = ['app', 'auth', 'firestore', 'messaging'].map(function (n) { return 'https://www.gstatic.com/firebasejs/10.14.1/firebase-' + n + '-compat.js'; });
+// Не скачалась библиотека — установку не срываем: докачаем при первом обращении.
+function addSdk() {
+  return caches.open(SDK).then(function (c) {
+    return Promise.all(SDK_FILES.map(function (u) {
+      return c.match(u).then(function (hit) { return hit || fetch(u, { mode: 'cors' }).then(function (r) { if (r.ok) return c.put(u, r); }); }).catch(function () {});
+    }));
+  });
+}
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(Promise.all([addSdk(), caches.open(CACHE).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); })]).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== SDK; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
   var url = new URL(e.request.url);
   var own = url.origin === location.origin;
+  if (SDK_FILES.indexOf(e.request.url) >= 0) {
+    e.respondWith(caches.open(SDK).then(function (c) {
+      return c.match(e.request.url).then(function (hit) {
+        return hit || fetch(e.request.url, { mode: 'cors' }).then(function (r) { if (r.ok) c.put(e.request.url, r.clone()); return r; });
+      });
+    }));
+    return;
+  }
   var font = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (e.request.method !== 'GET' || (!own && !font)) return;
   e.respondWith(caches.open(CACHE).then(function (c) {
     return c.match(e.request).then(function (hit) {
-      var net = fetch(e.request).then(function (res) { if (res.ok) c.put(e.request, res.clone()); return res; }).catch(function () { return hit; });
+      // Страница с любым хвостом в адресе (?…) без сети открывается из сохранённой.
+      return hit || (e.request.mode === 'navigate' ? c.match('./') : undefined);
+    }).then(function (hit) {
+      var net = fetch(e.request).then(function (res) { if (res.ok) c.put(e.request, res.clone()); return res; }).catch(function () { return hit || Response.error(); });
       return hit || net;
     });
   }));
