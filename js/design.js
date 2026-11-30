@@ -16,7 +16,7 @@
   function el(html, cls) { var s = document.createElement('section'); s.className = 'screen on' + (cls ? ' ' + cls : ''); s.innerHTML = html; return s; }
   function hm(d) { return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
   function open() { return Store.list('tasks').filter(function (t) { return t.status !== 'done'; }); }
-  function people() { return Store.list('members').filter(function (m) { return m.status === 'active' && !m.isAdmin; }); }
+  function people() { return Store.list('members').filter(function (m) { return m.status === 'active'; }); }
   function short(name) { var p = (name || '—').split(' '); return p[1] ? p[0] + ' ' + p[1][0] + '.' : p[0]; }
   function back(to, title) { return '<div class="bar"><button class="ib" data-go="' + to + '" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>' + title + '</h1></div>'; }
   function ring(pct, size) {
@@ -51,6 +51,7 @@
         var evs = Store.list('events').filter(function (e) { return new Date(e.date) >= new Date(now.toDateString()); })
           .sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
         var focus = mine[0];
+        var soon = evs.filter(function (e) { return new Date(e.date) >= now; })[0]; // уже прошедшее сегодня ближайшим не считаем
         var nm = me.name.replace(/\s*\(.*?\)/g, '').trim().split(/\s+/)[0];
 
         var html = '<div class="scroll"><header class="hero dayhero">' + STAR + '<div class="htop"><span class="logo"><img src="icons/logo-128.png" alt="Логотип студсовета"></span>' +
@@ -58,7 +59,7 @@
           '<p class="hhi">' + UI.greeting(now) + ',</p><h1 class="hname">' + esc(nm) + '</h1>' +
           // Три цифры вместо длинной фразы: читается за секунду.
           '<div class="hstats">' + stat('tasks', 'tasks', mine.length, UI.plural(mine.length, 'задача', 'задачи', 'задач'), '') +
-          (late.length ? stat('tasks', 'alert', late.length, 'просрочено', 'bad') : stat('tasks', 'ok', '', 'всё в срок', 'ok')) +
+          (late.length ? stat('tasks', 'alert', late.length, 'просрочено', 'bad') : stat('tasks', 'ok', '', mine.length ? 'всё в срок' : 'долгов нет', 'ok')) +
           stat('events', 'cal', evs.filter(function (e) { return UI.daysBetween(now, new Date(e.date)) <= 7; }).length, UI.plural(evs.filter(function (e) { return UI.daysBetween(now, new Date(e.date)) <= 7; }).length, 'событие', 'события', 'событий') + ' за неделю', '') +
           '</div></header><div class="home">';
 
@@ -70,9 +71,9 @@
             '<p class="fm"><svg class="i"><use href="#clock"/></svg>' + esc(UI.dueLabel(focus.deadline, now)) + (fev ? ' · ' + esc(fev.title) : '') + '</p>' +
             '<div class="fb"><button class="btn" data-done="' + focus.id + '"><svg class="i"><use href="#ok"/></svg>Готово</button>' +
             '<button class="btn ghost" data-go="task" data-arg="' + focus.id + '">Открыть</button></div></div>';
-        } else if (evs[0]) {
-          html += '<div class="card focus"><p class="fk">Ближайшее мероприятие</p><button class="ft" data-go="event" data-arg="' + evs[0].id + '">' + esc(evs[0].title) + '</button>' +
-            '<p class="fm"><svg class="i"><use href="#cal"/></svg>' + UI.longDate(new Date(evs[0].date)) + ', ' + hm(new Date(evs[0].date)) + '</p></div>';
+        } else if (soon) {
+          html += '<div class="card focus"><p class="fk">Ближайшее мероприятие</p><button class="ft" data-go="event" data-arg="' + soon.id + '">' + esc(soon.title) + '</button>' +
+            '<p class="fm"><svg class="i"><use href="#cal"/></svg>' + UI.longDate(new Date(soon.date)) + ', ' + hm(new Date(soon.date)) + '</p></div>';
         }
 
         // Лента дня: задачи и мероприятия сегодня по времени.
@@ -132,16 +133,16 @@
           return '<div class="evi" style="--u:' + Units.color(e.unitId) + '">' + ring(pct, 96) + '<span class="evp num">' + (p.total ? Math.round(pct * 100) + '%' : '—') + '</span>' +
             '<span style="flex:1"><b>' + esc(e.title) + '</b><small>' + UI.longDate(new Date(e.date)) + ', ' + hm(new Date(e.date)) + (e.place ? ' · ' + esc(e.place) : '') + '</small></span>' +
             '<span class="cdn">' + (n === 0 ? 'сегодня' : n === 1 ? 'завтра' : 'через ' + n + ' ' + UI.plural(n, 'день', 'дня', 'дней')) + '</span></div>';
-        }).join('') || '<p class="pnone">Ничего не запланировано</p>') + '</div>']);
+        }).join('') || '<p class="pnone">Ничего не запланировано</p>') + (evs.length > 4 ? '<p class="pmore">и ещё ' + (evs.length - 4) + '</p>' : '') + '</div>']);
 
         slides.push(['Просрочено', late.length ? '<ul class="pl">' + late.slice(0, 7).map(function (t) {
           return '<li><span>' + esc(t.title) + '</span><span class="pw2">' + esc(who(t.assigneeUid)) + ' · <span class="late">' + esc(UI.dueLabel(t.deadline, now)) + '</span></span></li>';
-        }).join('') + '</ul>' : '<p class="pnone big">Всё в срок</p>']);
+        }).join('') + '</ul>' + (late.length > 7 ? '<p class="pmore">и ещё ' + (late.length - 7) + '</p>' : '') : '<p class="pnone big">Всё в срок</p>']);
 
         slides.push(['Нагрузка', loadBars(people(), now, 8)]);
 
         // Решения собрания: записываем прямо на экране, и каждое сразу становится задачей.
-        var me = App.me(), canAdd = Units.isTop(me); // правила базы: задачу любому отделу создаёт только руководство
+        var me = App.me(), canAdd = Units.all.every(function (u) { return Units.canManage(me, u.id); }); // как в правилах базы: руководство, секретарь и те, кому разрешено создавать
         // Одно решение на нескольких людей — это несколько задач с общим decisionId; в списке показываем одной строкой.
         var groups = {}, dec = [];
         Store.list('tasks').filter(function (t) { return t.fromMeeting && UI.daysBetween(new Date(t.createdAt), now) === 0; })
@@ -177,18 +178,19 @@
         });
         s._go = function (k) { go(slide + k); };
         var df = s.querySelector('.decf'), mw = s.querySelector('#mwho');
-        if (mw) mw.addEventListener('click', function () { UI.pickPeople(meetWho, 'Кто отвечает').then(function (ids) { if (ids) { meetWho = ids; App.show(); } setTimeout(function () { var b = document.querySelector('#mwho'); if (b) b.focus(); }); }); });
+        if (mw) mw.addEventListener('click', function () { UI.pickPeople(meetWho, 'Кто отвечает').then(function (ids) { if (ids) { meetWho = ids; App.refresh(); } setTimeout(function () { var b = document.querySelector('#mwho'); if (b) b.focus(); }); }); });
         if (df) df.addEventListener('submit', function (e) {
           e.preventDefault();
           var dl = new Date(); dl.setDate(dl.getDate() + +df.d.value); dl.setHours(18, 0, 0, 0);
           var at = new Date().toISOString(), did = Date.now().toString(36), title = df.t.value.trim();
+          if (!title) { df.t.value = ''; df.t.focus(); return UI.toast('Напиши, что решили сделать.'); }
           meetWho.forEach(function (uid) {
             var w = Store.get('members', uid) || { positions: [] };
             var nt = Store.put('tasks', { title: title, assigneeUid: uid, deadline: dl.toISOString(), unitId: (w.positions[0] || { unitId: 'lead' }).unitId,
               status: 'todo', createdBy: App.me().id, createdAt: at, fromMeeting: true, decisionId: did });
             if (window.Push) Push.notify('task', nt.id);
           });
-          UI.toast('Записано, ' + (meetWho.length > 1 ? 'отвечают ' : 'отвечает ') + UI.peopleLabel(meetWho));
+          UI.toast('Записано. Ответственные: ' + UI.peopleLabel(meetWho));
           meetWho = [];
           App.show(); setTimeout(function () { var i = document.querySelector('.decf .inp'); if (i) i.focus(); });
         });
@@ -204,7 +206,7 @@
   function kpi(n, label, cls) { return '<div class="kpi' + (cls ? ' ' + cls : '') + '"><b class="num">' + n + '</b><span>' + label + '</span></div>'; }
   // Стрелки и пробел листают слайды, как в презентации.
   document.addEventListener('keydown', function (e) {
-    var s = document.querySelector('.meet'); if (!s || e.target.closest('input,select,textarea')) return;
+    var s = document.querySelector('.meet'); if (!s || document.querySelector('dialog[open]') || e.target.closest('input,select,textarea') || (e.key === ' ' && e.target.closest('button'))) return;
     var k = { ArrowRight: 1, ArrowDown: 1, ' ': 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }[e.key];
     if (k) { e.preventDefault(); s.closest('.screen')._go(k); }
   });
@@ -233,7 +235,7 @@
         var card = document.createElement('div');
         card.className = 'card path';
         card.innerHTML = '<div class="phd">' + ring(pct, 64) + '<span class="pp num">' + Math.round(pct * 100) + '%</span><span style="flex:1"><b>' + (past ? 'Мероприятие прошло' : pct === 1 ? 'Всё готово' : 'Путь подготовки') + '</b><small>' +
-          (past ? 'Сделано ' + p.done + ' из ' + p.total : 'До события ' + Math.max(0, UI.daysBetween(now, evD)) + ' ' + UI.plural(UI.daysBetween(now, evD), 'день', 'дня', 'дней') + ', осталось ' + (p.total - p.done) + ' ' + UI.plural(p.total - p.done, 'пункт', 'пункта', 'пунктов')) + '</small></span></div>' +
+          (past ? 'Сделано ' + p.done + ' из ' + p.total : UI.daysBetween(now, evD) === 0 ? 'Событие сегодня, осталось ' + (p.total - p.done) + ' ' + UI.plural(p.total - p.done, 'пункт', 'пункта', 'пунктов') : 'До события ' + Math.max(0, UI.daysBetween(now, evD)) + ' ' + UI.plural(UI.daysBetween(now, evD), 'день', 'дня', 'дней') + ', осталось ' + (p.total - p.done) + ' ' + UI.plural(p.total - p.done, 'пункт', 'пункта', 'пунктов')) + '</small></span></div>' +
           '<ol class="track">' + stops + '</ol>' +
           (Object.keys(lag).length ? '<p class="lag"><svg class="i"><use href="#alert"/></svg><span>Отстают: ' + Object.keys(lag).map(function (u) { return esc(short((Store.get('members', u) || {}).name)) + ' (' + lag[u] + ')'; }).join(', ') + '</span></p>' : '');
         var prep = [].filter.call(s.querySelectorAll('.card'), function (c) { var h = c.querySelector('h2'); return h && h.textContent.indexOf('Подготовка') === 0; })[0];
@@ -263,7 +265,8 @@
     render: function () {
       var me = App.me(), now = new Date();
       var mine = me.positions.map(function (p) { return p.unitId; });
-      var list = Units.isTop(me) ? people() : people().filter(function (m) { return (m.positions || []).some(function (p) { return mine.indexOf(p.unitId) >= 0; }); });
+      if (!Units.canManageAny(me)) return el(back('more', 'Нагрузка') + UI.empty('users', 'Нет доступа', 'Раздел для тех, кто ставит задачи.'));
+      var list = Units.all.every(function (u) { return Units.canManage(me, u.id); }) ? people() : people().filter(function (m) { return (m.positions || []).some(function (p) { return mine.indexOf(p.unitId) >= 0; }); });
       return el(back('more', 'Нагрузка') + '<div class="scroll" tabindex="0"><div class="card"><p class="hint" style="margin-bottom:8px">Сколько у каждого задач в работе. Оранжевая часть — просроченные. Новое поручение лучше дать тому, у кого полоска короче.</p>' +
         loadBars(list, now) + '</div></div>');
     }
@@ -297,7 +300,8 @@
     c.globalAlpha = .8; c.font = '500 28px ' + F; c.fillText('Алтайский филиал РАНХиГС', 196, 164); c.globalAlpha = 1;
     c.font = '700 124px ' + F; c.fillText('Итоги', 92, 340); c.fillText(st.gen, 92, 470);
     // Подписи — в две строки, чтобы не упирались в край плитки.
-    var cells = [[st.held, 'мероприятий', 'проведено'], [st.done, 'задач', 'закрыто'], [st.guests || '—', 'участников', 'пришло'], [st.people, 'человек', 'в деле']];
+    var P = UI.plural, cells = [[st.held, P(st.held, 'мероприятие', 'мероприятия', 'мероприятий'), 'проведено'], [st.done, P(st.done, 'задача', 'задачи', 'задач'), P(st.done, 'закрыта', 'закрыто', 'закрыто')],
+      [st.guests || '—', P(st.guests, 'участник', 'участника', 'участников'), P(st.guests, 'пришёл', 'пришло', 'пришло')], [st.people, P(st.people, 'человек', 'человека', 'человек'), 'в деле']];
     cells.forEach(function (x, i) {
       var cx = 92 + (i % 2) * 460, cy = 560 + Math.floor(i / 2) * 300;
       c.fillStyle = 'rgba(255,255,255,.1)'; round(c, cx, cy, 436, 270, 36); c.fill();
@@ -306,19 +310,26 @@
     });
     if (st.top) {
       c.fillStyle = '#F6BC25'; round(c, 92, 1170, 896, 96, 48); c.fill();
-      c.fillStyle = '#1F1A19'; c.font = '600 34px ' + F; c.fillText('★  Самые продуктивные: ' + st.top, 132, 1230);
+      c.fillStyle = '#1F1A19'; c.font = '600 34px ' + F; var tx = '★  Самые продуктивные: ' + st.top, fs = 34;
+      while (fs > 20 && c.measureText(tx).width > 816) { fs--; c.font = '600 ' + fs + 'px ' + F; }
+      c.fillText(tx, 132, 1230);
     }
   }
   var logo = new Image(); logo.src = 'icons/logo-128.png';
   function round(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+  var monthPrev = null;
   App.screen('month', {
     tab: 'more',
     render: function () {
-      var now = new Date(), st = monthStats(now);
-      var s = el(back('more', 'Итоги месяца') + '<div class="scroll"><div class="card"><canvas class="mcard" role="img" aria-label="Итоги: ' + st.title + '. Проведено мероприятий ' + st.held + ', закрыто задач ' + st.done + ', участников ' + (st.guests || 0) + '"></canvas>' +
+      // В первые дни месяца нужнее итоги прошлого: за новый ещё почти нет цифр.
+      var now = new Date(), prev = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59);
+      if (monthPrev === null) monthPrev = now.getDate() < 8;
+      var st = monthStats(monthPrev ? prev : now);
+      var s = el(back('more', 'Итоги месяца') + '<div class="scroll"><div class="segm msel" role="group" aria-label="Месяц">' + [prev, now].map(function (d, i) { return '<button data-mp="' + (1 - i) + '" aria-pressed="' + (monthPrev === !i) + '">' + MON_NOM[d.getMonth()] + '</button>'; }).join('') + '</div><div class="card"><canvas class="mcard" role="img" aria-label="Итоги: ' + st.title + '. Проведено мероприятий ' + st.held + ', закрыто задач ' + st.done + ', участников ' + (st.guests || 0) + '"></canvas>' +
         '<button class="btn" id="msave" style="margin-top:14px"><svg class="i"><use href="#down"/></svg>Сохранить картинку</button>' +
-        '<p class="hint" style="margin-top:8px">Картинка для поста в соцсетях студсовета. Цифры считаются сами: мероприятия ' + MON_GEN[now.getMonth()] + ', закрытые задачи и участники из отчётов.' + (st.planned ? ' Ещё впереди: ' + st.planned + ' ' + UI.plural(st.planned, 'мероприятие', 'мероприятия', 'мероприятий') + '.' : '') + '</p></div></div>');
+        '<p class="hint" style="margin-top:8px">Картинка для поста в соцсетях студсовета. Цифры считаются сами: мероприятия ' + st.gen + ', закрытые задачи и участники из отчётов.' + (st.planned ? ' Ещё впереди: ' + st.planned + ' ' + UI.plural(st.planned, 'мероприятие', 'мероприятия', 'мероприятий') + '.' : '') + '</p></div></div>');
       var cv = s.querySelector('canvas');
+      s.querySelector('.msel').addEventListener('click', function (e) { var b = e.target.closest('[data-mp]'); if (b) { monthPrev = b.dataset.mp === '1'; App.show(); } });
       // Рисуем, когда загрузились шрифт и логотип, иначе на картинке будет системный шрифт и пустой круг.
       (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { return logo.decode ? logo.decode().catch(function () {}) : null; })
         .then(function () { drawCard(cv, st); });
@@ -392,7 +403,7 @@
         var d = wk.filter(function (t) { return t.status === 'done'; }).length, pct = wk.length ? d / wk.length : 0;
         var chips = s.querySelector('.chips');
         if (chips && wk.length) chips.insertAdjacentHTML('afterend', '<div class="wkbar"><div class="wkt"><b>Моя неделя</b><span class="num">' + d + ' из ' + wk.length + '</span></div>' +
-          '<span class="progress"><i style="width:' + Math.max(3, Math.round(pct * 100)) + '%"></i></span>' +
+          '<span class="progress"><i style="width:' + Math.round(pct * 100) + '%"></i></span>' +
           '<small>' + (pct === 1 ? 'Всё готово — отличная неделя' : pct >= .5 ? 'Больше половины позади' : 'Неделя только набирает ход') + '</small></div>');
         s.querySelectorAll('.chips .chip').forEach(function (c) { c.textContent = c.textContent.replace('Подразделения', 'Отделы'); });
         paintRows(s);
@@ -465,7 +476,7 @@
         tiles.insertAdjacentHTML('afterend', '<div class="card contrib"><h2>Мой вклад <span class="hint">за 4 недели</span></h2>' +
           (total ? '<div class="bars" role="img" aria-label="Закрыто задач по неделям: ' + weeks.join(', ') + '">' + weeks.map(function (n, i) {
             return '<span class="bw"><span class="bn num">' + n + '</span><i style="height:' + Math.max(6, n / max * 100) + '%"' + (i === 3 ? ' class="now"' : '') + '></i><small>' + ['3 нед. назад', '2 нед. назад', 'прошлая', 'эта'][i] + '</small></span>';
-          }).join('') + '</div>' : '<p class="cempty"><svg class="i"><use href="#ok"/></svg>Закрой первую задачу — здесь появится график по неделям.</p>') + '<p class="hint">Закрыто ' + total + ' ' + UI.plural(total, 'задача', 'задачи', 'задач') + ', участие в ' + evN + ' ' + UI.plural(evN, 'мероприятии', 'мероприятиях', 'мероприятиях') + '.</p></div>');
+          }).join('') + '</div>' : '<p class="cempty"><svg class="i"><use href="#ok"/></svg>Закрой первую задачу — здесь появится график по неделям.</p>') + '<p class="hint">Закрыто: ' + total + ' ' + UI.plural(total, 'задача', 'задачи', 'задач') + ', участие в ' + evN + ' ' + UI.plural(evN, 'мероприятии', 'мероприятиях', 'мероприятиях') + '.</p></div>');
         return s;
       }
     };
@@ -477,7 +488,7 @@
     var mg = Units.canManageAny(me);
     return {
       'Задач нет': mg ? ['newtask', 'Создать задачу'] : ['events', 'Посмотреть мероприятия'],
-      'Пока ничего не закрыто': ['tasks', 'К моим задачам'],
+      'Пока ничего не закрыто': null, // мы уже в «Задачах» — кнопка никуда бы не вела
       'Мероприятий пока нет': mg ? ['fromtpl', 'Создать мероприятие'] : ['propose', 'Предложить мероприятие'],
       'Пока нет': ['events', 'Выбрать мероприятие'],
       'Пока пусто': ['events', 'Открыть мероприятия'],
@@ -492,6 +503,7 @@
       var ico = e.querySelector('.eico'), b = e.querySelector('b');
       if (ico) ico.outerHTML = '<span class="eleaf" aria-hidden="true"><span class="eband"></span>' + (ico.querySelector('svg') ? ico.querySelector('svg').outerHTML : '') + '</span>';
       var a = b && emptyAction(b.textContent, me);
+      if (a && a[0] === location.hash.slice(1).split('/')[0] || /^#leads/.test(location.hash)) a = null;
       if (a && !e.classList.contains('sm')) e.insertAdjacentHTML('beforeend', '<button class="btn eact" data-go="' + a[0] + '">' + a[1] + '</button>');
       else if (a) e.insertAdjacentHTML('beforeend', '<button class="link eact" data-go="' + a[0] + '">' + a[1] + '</button>');
     });
@@ -503,7 +515,7 @@
       c.dataset.rd = '1';
       var ack = c.querySelector('[data-ack]'), okTag = c.querySelector('.tag.ok');
       if (c.querySelector('.rdbar') || !(ack || okTag)) return;
-      var ann = Store.list('announcements').filter(function (x) { return c.innerText.indexOf(x.title) >= 0; })[0];
+      var ann = Store.get('announcements', c.dataset.ann);
       if (!ann) return;
       var all = Store.list('members').filter(function (m) { return m.status === 'active' && m.id !== ann.authorUid; });
       var rd = all.filter(function (m) { return Store.get('reads', ann.id + '_' + m.id); }).length;

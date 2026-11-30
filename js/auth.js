@@ -171,8 +171,11 @@
         var a = e.target.closest('[data-approve]'), r = e.target.closest('[data-reject]');
         if (a) {
           var q = Store.get('requests', a.dataset.approve);
-          Store.put('members', Units.derive({ id: q.id, name: q.name, email: q.email, positions: q.positions || [], status: 'active', canCreate: false, isAdmin: false, at: new Date().toISOString() }));
-          Store.remove('requests', q.id); App.show();
+          var put = function () { Store.put('members', Units.derive({ id: q.id, name: q.name, email: q.email, positions: q.positions || [], status: 'active', canCreate: false, isAdmin: false, at: new Date().toISOString() }));
+          Store.remove('requests', q.id); App.show(); };
+          if ((q.positions || []).some(function (p) { return p.unitId === 'lead'; }))
+            UI.confirm(q.name + ' просит должность «' + Units.title(q) + '». Она даёт права руководства. Одобрить?', 'Одобрить').then(function (ok) { if (ok) put(); });
+          else put();
         }
         if (r) UI.confirm('Отклонить заявку?', 'Отклонить', true).then(function (ok) { if (ok) { Store.remove('requests', r.dataset.reject); App.show(); } });
       });

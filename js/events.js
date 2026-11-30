@@ -246,7 +246,7 @@
     var list = going(ev.id), mine = !!Store.get('going', ev.id + '_' + me.id), past = new Date(ev.date) < now;
     var people = list.map(function (g) { return Store.get('members', g.uid); }).filter(Boolean);
     var avas = people.slice(0, 5).map(function (m) { return UI.ava(m); }).join('');
-    var names = people.slice(0, 3).map(function (m) { return m.id === me.id ? 'ты' : m.name.split(' ')[1] || m.name.split(' ')[0]; }).join(', ') + (people.length > 3 ? ' и ещё ' + (people.length - 3) : '');
+    var names = people.slice(0, 3).map(function (m) { return m.id === me.id ? 'ты' : m.name.split(' ')[0]; }).join(', ') + (people.length > 3 ? ' и ещё ' + (people.length - 3) : '');
     return '<div class="card"><div class="going">' + (avas ? '<span class="avas">' + avas + '</span>' : '') +
       '<span style="flex:1"><b>' + (list.length ? (past ? 'Были ' : 'Идут ') + list.length : (past ? 'Никто не отметился' : 'Пока никто не отметился')) + '</b>' +
       (names ? '<small>' + esc(names) + '</small>' : '') + '</span>' +
@@ -344,8 +344,10 @@
       s.querySelector('.tpl').addEventListener('click', function (e) {
         var b = e.target.closest('[data-t]'); if (!b) return;
         this.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
+        // Название от прошлого шаблона меняем, а набранное руками не трогаем.
+        var auto = !f.title.value.trim() || (chosen && f.title.value === chosen.title);
         chosen = templates().filter(function (t) { return t.id === b.dataset.t; })[0] || null;
-        if (chosen && !f.title.value) f.title.value = chosen.title;
+        if (auto) f.title.value = chosen ? chosen.title : '';
         load(); preview();
       });
       f.date.addEventListener('change', preview);

@@ -42,6 +42,7 @@
       else node.querySelectorAll('.scroll > *, .home > *').forEach(function (c, i) { if (i < 8) c.style.setProperty('--i', i); });
     } else if (sc) sc.scrollTop = top;
     lastDepth = depth;
+    restoreDraft();
     if (window.Fx) Fx.run(node, !same);
     if (sc) {
       var mark = function () { node.classList.toggle('scrolled', sc.scrollTop > 4); };
@@ -79,6 +80,47 @@
       tabs.querySelector('[data-go=' + tab + ']').setAttribute('aria-label', tab === 'tasks' ? 'Задачи' + (n ? ', просрочено ' + n : '') : 'Новости' + (n ? ', непрочитанных ' + n : ''));
     }
   }
+
+  // Перерисовать экран, не потеряв введённое, место курсора и прокрутку.
+  function refresh() {
+    var SEL = 'form.composer, form.decf', old = view.querySelector(SEL), vals = {}, act = document.activeElement, foc = null;
+    if (old) {
+      old.querySelectorAll('[name]').forEach(function (i) { vals[i.name] = i.value; });
+      if (old.contains(act) && act.name) foc = { n: act.name, a: act.selectionStart, b: act.selectionEnd };
+    }
+    show();
+    var f = view.querySelector(SEL);
+    if (!f) return;
+    Object.keys(vals).forEach(function (n) { if (f.elements[n]) f.elements[n].value = vals[n]; });
+    if (foc && f.elements[foc.n]) { f.elements[foc.n].focus({ preventScroll: true }); if (foc.a != null) f.elements[foc.n].setSelectionRange(foc.a, foc.b); }
+  }
+
+  // Черновики: ушёл с экрана и вернулся — набранное на месте. Живут, пока открыто приложение.
+  var DRAFT = ['newtask', 'propose', 'newnews', 'newlead'], drafts = {};
+  function draftKey() { return DRAFT.indexOf(current().name) >= 0 ? Store.setting('me') + '/' + location.hash : null; }
+  function restoreDraft() {
+    var d = drafts[draftKey()], f = view.querySelector('form.form');
+    if (d && f) Object.keys(d).forEach(function (n) { var i = f.elements[n]; if (i) { if (i.type === 'checkbox') i.checked = d[n]; else i.value = d[n]; } });
+  }
+  function keepDraft(e) {
+    var k = draftKey(), i = e.target;
+    if (!k || !i.name || !i.closest('#view form.form')) return;
+    (drafts[k] = drafts[k] || {})[i.name] = i.type === 'checkbox' ? i.checked : i.value;
+  }
+  view.addEventListener('input', keepDraft); view.addEventListener('change', keepDraft);
+  // Двойное нажатие «Создать» не должно создавать двойников.
+  document.addEventListener('submit', function (e) {
+    var f = e.target, now = Date.now();
+    if (!f.closest('#view')) return;
+    if (f._sent && now - f._sent < 900) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    f._sent = now; f._key = draftKey();
+    var er = f.querySelector('#err, .err'); if (er) er.hidden = true; // прошлая ошибка не должна мешать новой попытке
+  }, true);
+  document.addEventListener('submit', function (e) {
+    var f = e.target, err = f.querySelector('#err, .err');
+    if ((err && !err.hidden) || (f.matches('.decf, .composer') && f.isConnected)) { f._sent = 0; return; } // не прошла проверка — можно сразу отправить снова
+    if (f._key && drafts[f._key]) { delete drafts[f._key]; if (!f.isConnected) show(); }
+  });
 
   function go(name, arg) { location.hash = arg ? name + '/' + arg : name; }
 
@@ -133,6 +175,8 @@
         '<button class="row" data-go="projector"><svg class="i"><use href="#screen"/></svg><span style="flex:1"><b>Режим проектора</b><small>Сводка крупно на весь экран для собраний</small></span><svg class="i"><use href="#next"/></svg></button>' +
         '<div class="row"><svg class="i"><use href="#moon"/></svg><span style="flex:1"><b>Тёмная тема</b></span>' +
         '<button class="toggle" role="switch" aria-label="Тёмная тема" aria-checked="' + (document.documentElement.dataset.theme === 'dark') + '"></button></div>' +
+        '<button class="row" data-news><svg class="i"><use href="#bulb"/></svg><span style="flex:1"><b>Что нового</b><small>Версия ' + (window.Update ? Update.version : '') + '</small></span><svg class="i"><use href="#next"/></svg></button>' +
+        '<button class="row" data-upd><svg class="i"><use href="#down"/></svg><span style="flex:1"><b>Обновить приложение</b><small>Проверить, нет ли новой версии</small></span></button>' +
         (demo ? '' : '<button class="row" id="logout"><svg class="i" style="color:var(--late)"><use href="#out"/></svg><span><b style="color:var(--late)">Выйти</b></span></button>') +
         '</div>' +
         // shortcut: «Смотреть как» есть только в демо-режиме, пока нет облака.
@@ -171,14 +215,16 @@
   Store.onChange(function () {
     clearTimeout(redraw);
     redraw = setTimeout(function () {
-      // На экранах с формой не перерисовываем: иначе стёрлось бы то, что человек вводит.
+      // Чат задачи и слайды собрания обновляем, сохраняя набранное; остальные формы не трогаем.
+      if (document.querySelector('dialog[open]')) return;
+      if (view.querySelector('form.composer, form.decf')) return refresh();
       if (view.querySelector('form')) return;
       show();
     }, 150);
   });
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js');
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
   }
 
   // Потянуть вниз в начале списка — обновить. В облаке перезагружаем страницу: так же подтянется новая версия приложения.
@@ -210,7 +256,7 @@
     function reset() { ptr.classList.remove('spin', 'ready'); ptr.style.transform = ''; ptr.style.opacity = 0; }
   })();
 
-  window.App = { screen: screen, go: go, show: show, setTheme: setTheme, me: me };
+  window.App = { screen: screen, go: go, show: show, refresh: refresh, setTheme: setTheme, me: me };
   initTheme();
   document.addEventListener('DOMContentLoaded', show);
 })();

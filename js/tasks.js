@@ -129,7 +129,9 @@
         '<button class="send" aria-label="Отправить"><svg class="i"><use href="#send"/></svg></button></form>');
       s.querySelector('.segm').addEventListener('click', function (e) {
         var b = e.target.closest('[data-st]'); if (!b || b.disabled) return;
-        t.status = b.dataset.st; Store.put('tasks', t); App.show();
+        if (t.status === b.dataset.st) return;
+        t.status = b.dataset.st; t.doneAt = t.status === 'done' ? new Date().toISOString() : null;
+        Store.put('tasks', t); App.show();
       });
       var td = s.querySelector('#tdel');
       if (td) td.addEventListener('click', function () {
@@ -149,6 +151,7 @@
     }
   });
 
+  var draftWho = null; // кого выбрали в недописанной задаче
   App.screen('newtask', {
     tab: 'tasks',
     render: function (eventId) {
@@ -172,10 +175,10 @@
         '<label class="f">Подробности <span class="hint">необязательно</span><textarea class="inp" name="details" rows="3" maxlength="2000"></textarea></label>' +
         '<p class="hint late" id="err" hidden></p>' +
         '<button class="btn">Создать задачу</button></form></div>');
-      var f = s.querySelector('form'), who = [me.id], wb = s.querySelector('#who');
+      var f = s.querySelector('form'), who = draftWho || [me.id], wb = s.querySelector('#who');
       function showWho() { wb.firstChild.textContent = UI.peopleLabel(who, me.id); wb.setAttribute('aria-label', 'Исполнители: ' + UI.peopleLabel(who, me.id) + '. Изменить'); }
       showWho();
-      wb.addEventListener('click', function () { UI.pickPeople(who, 'Кто исполняет').then(function (ids) { if (ids) { who = ids; showWho(); } wb.focus(); }); });
+      wb.addEventListener('click', function () { UI.pickPeople(who, 'Кто исполняет').then(function (ids) { if (ids) { who = draftWho = ids; showWho(); } wb.focus(); }); });
       if (eventId) { var ev = Store.get('events', eventId); if (ev && units.some(function (u) { return u.id === ev.unitId; })) f.unit.value = ev.unitId; }
       f.addEventListener('submit', function (e) {
         e.preventDefault();
@@ -187,6 +190,7 @@
             eventId: f.event.value || null, details: f.details.value.trim(), status: 'todo', createdBy: me.id });
           if (window.Push) Push.notify('task', nt.id);
         });
+        draftWho = null;
         UI.toast(who.length > 1 ? 'Задача поставлена ' + who.length + ' ' + UI.plural(who.length, 'человеку', 'людям', 'людям') : 'Задача создана');
         App.go(f.event.value ? 'event' : 'tasks', f.event.value || null);
       });
@@ -201,10 +205,11 @@
       var head = '<div class="bar"><button class="ib" data-go="task" data-arg="' + (t ? t.id : '') + '" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Изменить задачу</h1></div>';
       if (!t || !canManageTask(me, t)) return el(head + UI.empty('tasks', 'Нет прав', 'Менять задачу может руководитель подразделения или ответственный за мероприятие.'));
       var people = Store.list('members').filter(function (m) { return m.status === 'active'; });
+      var gone = !people.some(function (m) { return m.id === t.assigneeUid; });
       var d = new Date(t.deadline), local = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
       var s = el(head + '<div class="scroll"><form class="form" novalidate>' +
         '<label class="f">Что сделать<input class="inp" name="title" required maxlength="140" value="' + esc(t.title) + '"></label>' +
-        '<label class="f">Исполнитель<select class="inp" name="who">' + people.map(function (m) { return '<option value="' + m.id + '"' + (m.id === t.assigneeUid ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select></label>' +
+        '<label class="f">Исполнитель<select class="inp" name="who">' + (gone ? '<option value="' + esc(t.assigneeUid) + '" selected>' + esc(member(t.assigneeUid).name) + ' (не в составе)</option>' : '') + people.map(function (m) { return '<option value="' + m.id + '"' + (m.id === t.assigneeUid ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select></label>' +
         '<label class="f">Срок<input class="inp" type="datetime-local" name="deadline" required value="' + local + '"></label>' +
         '<label class="f">Подробности <span class="hint">необязательно</span><textarea class="inp" name="details" rows="4" maxlength="2000">' + esc(t.details || '') + '</textarea></label>' +
         '<p class="hint late" id="err" hidden></p><button class="btn">Сохранить</button></form></div>');

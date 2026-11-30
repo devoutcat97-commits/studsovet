@@ -32,7 +32,7 @@
   function card(a, me, now) {
     var read = hasRead(a, me.id) || a.authorUid === me.id, st = readStats(a);
     var mineToSee = a.authorUid === me.id || Units.isTop(me);
-    return '<div class="card">' + (a.important ? '<span class="tag gold"><svg class="i"><use href="#star"/></svg>Важно</span>' : '') +
+    return '<div class="card" data-ann="' + a.id + '">' + (a.important ? '<span class="tag gold"><svg class="i"><use href="#star"/></svg>Важно</span>' : '') +
       '<h2' + (a.important ? ' style="margin-top:8px"' : '') + '>' + (a.important ? '<mark class="hl">' + esc(a.title) + '</mark>' : esc(a.title)) + '</h2>' +
       '<p style="font-size:15px;color:var(--text-2);white-space:pre-line">' + esc(a.text) + '</p>' +
       '<p style="font-size:13px;color:var(--text-2);margin:10px 0">' + esc(author(a)) + ' · ' + ago(a.at, now) + '</p>' +
@@ -77,7 +77,7 @@
       var a = Store.get('announcements', id);
       if (!a) return el(back('news', 'Кто прочитал') + '<div class="empty"><b>Объявление не найдено</b></div>');
       var st = readStats(a), not = st.not, n = st.read, all = { length: st.total };
-      return el(back('news', 'Кто прочитал') + '<div class="scroll"><div class="card"><h2>' + esc(a.title) + '</h2>' +
+      return el(back('news', 'Кто прочитал') + '<div class="scroll" tabindex="0"><div class="card"><h2>' + esc(a.title) + '</h2>' +
         '<p class="num" style="color:var(--text-2)">Прочитали ' + n + ' из ' + all.length + '</p><div class="progress"><i style="width:' + (all.length ? Math.round(n / all.length * 100) : 0) + '%"></i></div></div>' +
         (not.length ? '<p class="group lt">Ещё не прочитали · ' + not.length + '</p><div class="card">' + not.map(function (m) {
           return '<div class="row">' + UI.ava(m) + '<span><b>' + esc(m.name) + '</b><small>' +

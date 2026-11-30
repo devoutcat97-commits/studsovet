@@ -306,3 +306,47 @@ body{letter-spacing:-.003em;-webkit-font-smoothing:antialiased;text-rendering:op
 .dlg.pick .row:first-child{border-top:0}
 .dlg.pick input[type=checkbox]{width:22px;height:22px;accent-color:var(--brand);flex:none}
 .dlg.pick .hint{margin-top:8px}
+
+/* Новая версия: плашка над меню и окно «Что нового» */
+.updbar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 92px);transform:translateX(-50%);z-index:70;width:min(520px,calc(100% - 28px));display:flex;align-items:center;gap:12px;padding:10px 10px 10px 16px;border-radius:16px;background:var(--text);color:var(--bg);box-shadow:0 12px 32px -8px rgba(0,0,0,.45)}
+.updbar span{flex:1;font-size:15px}.updbar .btn{width:auto;height:44px;padding:0 18px;flex:none}
+.updbar .ib{width:44px;height:44px;display:grid;place-items:center;color:inherit;flex:none}
+.whats ul{list-style:none;display:flex;flex-direction:column;gap:12px;margin-bottom:20px;max-height:52vh;overflow-y:auto}
+.whats li{display:flex;gap:12px;font-size:15px;line-height:1.35}.whats li svg.i{color:var(--brand-text);margin-top:1px}
+.pmore{color:var(--text-2);padding:10px 4px;font-size:1.1em}
+
+/* ===== Доводка перед запуском ===== */
+/* Тёмная тема: системные значки полей (календарь, списки) светлые, выбранная вкладка видна. */
+[data-theme=dark]{color-scheme:dark}
+[data-theme=dark] .segm:not(.steps) button[aria-pressed=true]{background:#463B39}
+/* Выключенный переключатель виден и на белом. */
+.toggle{background:color-mix(in srgb,var(--text-2) 55%,var(--surface))}.toggle[aria-checked=true]{background:var(--brand)}
+[data-theme=dark] .toggle[aria-checked=true]{background:#B8393D}
+/* Заголовок из длинного имени переносится, а не обрезается. */
+.bar h1{white-space:normal;overflow:visible;overflow-wrap:anywhere;min-width:0}
+.ln b{white-space:normal;overflow-wrap:anywhere}
+.row>span{min-width:0}
+/* Обложка: кнопка под палец и не поверх логотипа. */
+.coverbtn{min-height:44px}
+.cover:has(.coverbtn) img:not(.photo){transform:translateY(-18px) scale(.82)}
+.consent{min-height:44px}
+/* Плашка обновления не закрывает кнопку «+» и поле комментария. */
+body:has(.updbar) .fab{transform:translateY(-76px)}
+body:has(.updbar) .composer{margin-bottom:76px}
+.msel{margin:12px 14px 0}.msel button{height:44px;text-transform:capitalize}
+@media (max-width:359px){.row .tag{white-space:normal;max-width:92px;text-align:center}.bar h1{font-size:21px}}
+/* Режим собрания на телефоне. */
+@media (max-width:760px){
+  .meet{padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 10px)}
+  .phead{gap:8px;margin-bottom:14px}.phead .logo{width:40px;height:40px}.phead b{font-size:17px}.phead>span{min-width:0}.phead span>span{font-size:13px}
+  .pclock,.phead #pfull{display:none}.phead .ib{width:44px;height:44px;flex:none}
+  .slide>h2{font-size:24px;margin-bottom:12px}
+  .mnav{gap:4px}.dots2{gap:0}.dots2 button{width:32px}.mnav .ib{flex:none}
+  .slide .lrow{grid-template-columns:minmax(0,1fr) 1.2fr 34px}.kpis{gap:10px}.kpi{min-height:130px}
+  .evi b{font-size:17px}.evi .lring{width:64px!important;height:64px!important}.evi .evp{left:14px;width:64px;font-size:14px}
+}
+/* Старое правило «.row>button» снимало фон с переключателя и обычных кнопок внутри строки. */
+.row>.toggle{background:color-mix(in srgb,var(--text-2) 55%,var(--surface))}.row>.toggle[aria-checked=true]{background:var(--brand)}
+[data-theme=dark] .row>.toggle[aria-checked=true]{background:#B8393D}
+.row>.btn.sm{padding:0 14px;background:var(--brand);color:var(--on-brand);flex:none}.row>.btn.sm.ghost{background:var(--surface);color:var(--text);border:1.5px solid var(--line)}
+@media (max-width:359px){.row>span:has(>.btn){padding-left:0!important}.row>span>.btn.sm{flex:1;padding:0 8px}}

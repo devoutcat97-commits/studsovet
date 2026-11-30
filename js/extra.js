@@ -123,5 +123,5 @@
       return s;
     }
   });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && location.hash === '#projector' && !document.fullscreenElement) App.go('more'); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !document.querySelector('dialog[open]') && location.hash === '#projector' && !document.fullscreenElement) App.go('more'); });
 })();
