@@ -115,6 +115,21 @@ service cloud.firestore {
       allow write: if isTop() || isSecretary();
     }
 
+    // Сдача планов и отчётов за месяц: сдаёт глава подразделения (или руководство за него), принимает и возвращает только руководство.
+    // Документ sign — подпись председателя для бланков.
+    match /subs/{id} {
+      function brief() { return isTop() || isSecretary(); }
+      function headSends() {
+        let d = request.resource.data;
+        return leads(d.unitId) && d.status == 'sent' && d.by == request.auth.uid && d.get('decidedBy', null) == null
+          && d.kind in ['plan', 'report'] && d.month.matches('[0-9]{4}-[0-9]{2}') && id == d.kind + '-' + d.month + '-' + d.unitId
+          && d.keys().hasOnly(['kind', 'month', 'unitId', 'status', 'by', 'at', 'sig', 'count', 'note', 'decidedBy', 'decidedAt']);
+      }
+      allow read: if brief() || (isMember() && me().get('heads', []).size() > 0);
+      allow create, update: if brief() || headSends();
+      allow delete: if isTop();
+    }
+
     // Отчёты об ошибках: отправляет любой участник, читает и закрывает только админ.
     match /bugs/{id} {
       allow create: if isMember() && request.resource.data.uid == request.auth.uid

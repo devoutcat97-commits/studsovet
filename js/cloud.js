@@ -27,7 +27,7 @@
   function sync(m) {
     stopSync();
     // Закрытые коллекции слушаем только тем, кому правила их показывают.
-    var extra = (Units.isTop(m) ? ['requests'] : []).concat(Units.seesBrief(m) ? ['leads'] : [], m.isAdmin ? ['bugs'] : []);
+    var extra = (Units.isTop(m) ? ['requests'] : []).concat(Units.seesBrief(m) ? ['leads', 'subs'] : [], m.isAdmin ? ['bugs'] : []);
     COLS.concat(extra).forEach(function (name) {
       unsubs.push(db.collection(name).onSnapshot(function (snap) {
         // Id попадает в разметку (data-arg и т. п.): документы с «чужими» символами в id не берём — защита от подстановки кода.
@@ -52,7 +52,7 @@
     if (!user) {
       base = {};
       // После выхода данные не должны оставаться в памяти: телефоном может пользоваться другой.
-      COLS.concat(OWN, ['requests', 'leads', 'bugs']).forEach(function (n) { Store.load(n, []); });
+      COLS.concat(OWN, ['requests', 'leads', 'subs', 'bugs']).forEach(function (n) { Store.load(n, []); });
       Store.setting('me', null); return setState('out');
     }
     Store.setting('me', user.uid);

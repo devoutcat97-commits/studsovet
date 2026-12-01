@@ -76,7 +76,7 @@
   var FIELDS = {
     title: /мероприят|название|наименован|тема|событ/i,
     date: /дата|срок|когда|период|время/i,
-    unit: /актив|отдел|направлен|подразделен|организатор/i,
+    unit: /актив|отдел|направлен|подразделен|организатор|объединен/i,
     owner: /ответствен|куратор|исполнител|организует/i,
     level: /уровень/i,
     format: /формат|участи/i,
@@ -135,7 +135,7 @@
     if (groupMonth != null) return { date: new Date(yearFor(groupMonth, y0), groupMonth, 1, 12), sure: false, note: 'дата по разделу месяца' };
     return { date: null, sure: false, note: 'дата не распознана' };
   }
-  var UNIT_WORDS = [['econ', /эконом/i], ['law', /юрис|право/i], ['gmu', /гму|государствен|муниципал/i], ['media', /медиа|коммуникац/i],
+  var UNIT_WORDS = [['econ', /эконом/i], ['law', /юрид|юрис|правов/i], ['gmu', /гму|государствен|муниципал/i], ['media', /медиа|коммуникац/i],
     ['psy', /психолог/i], ['project', /проектн/i], ['career', /профориент/i], ['pr', /\bpr\b|пиар|pr-/i], ['lead', /студенческ|совет|руковод|председат/i]];
   function unitFrom(s) {
     for (var i = 0; i < UNIT_WORDS.length; i++) if (UNIT_WORDS[i][1].test(s || '')) return UNIT_WORDS[i][0];
@@ -154,6 +154,19 @@
   // Переносы строк и косые черты-разделители из ячеек → «, ».
   function clean(s) { return String(s || '').replace(/\s*\/?\s*\n\s*/g, ', ').replace(/\/\s*$/, '').replace(/\s+/g, ' ').trim(); }
 
+  // В бланке плана заголовки сдвинуты: под «Датой» стоит объединение, под «Уровнем» — дата. Верим содержимому.
+  function fixMap(rows, map) {
+    function dates(j) { return rows.filter(function (r) { return parseDate(r[j], 2026).sure; }).length; }
+    if (map.date == null || dates(map.date)) return map;
+    var n = Math.max.apply(null, rows.map(function (r) { return r.length; }).concat(0)), best = -1, k = 0;
+    for (var j = 0; j < n; j++) if (dates(j) > k) { k = dates(j); best = j; }
+    if (best < 0) return map;
+    if (best === 3 && n === 7) return { unit: 1, title: 2, date: 3, level: 4, format: 5, owner: 6 };
+    return Object.assign({}, map, { date: best });
+  }
+  function norm(s) { return String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ').trim(); }
+  function near(a, b) { return Math.abs(new Date(a) - new Date(b)) < 864e5 * 2; }
+
   function recognize(doc) {
     var y0 = startYear(doc.text), out = [], how = '';
     // Берём таблицу, где нашёлся заголовок; если нигде — самую большую с датами.
@@ -163,24 +176,27 @@
       if (!pick) { var h = guessHeader(rows); if (h) pick = { rows: rows, h: h }; }
     });
     if (!pick) return { items: [], year: y0, how: 'Не нашёл таблицу с мероприятиями и датами.' };
-    var map = pick.h.map, group = null;
+    var map = fixMap(pick.rows.slice(pick.h.row + 1), pick.h.map), group = null;
     how = pick.h.guessed ? 'Заголовков нет — колонки угаданы по содержимому.' : 'Колонки найдены по заголовкам.';
     pick.rows.slice(pick.h.row + 1).forEach(function (r) {
       var filled = r.filter(function (c) { return c.trim(); });
       if (!filled.length) return;
       // Строка-раздел вроде «СЕНТЯБРЬ»: запоминаем месяц для строк без даты.
       if (filled.length === 1 && filled[0].length < 30 && MONTH_RE.test(filled[0])) { group = monthIdx(MONTH_RE.exec(filled[0])[1]); return; }
-      var title = clean(r[map.title]);
+      var title = String(r[map.title] || '').replace(/\s+/g, ' ').trim();
       if (!title || /^\d+$/.test(title)) return;
       var d = parseDate(r[map.date], y0, group);
       var unitText = map.unit != null ? r[map.unit] : '';
       var ownerText = map.owner != null ? clean(r[map.owner]) : '';
       var owner = ownerFrom(ownerText);
-      var dup = d.date && Store.list('events').some(function (e) { return e.title.toLowerCase() === title.toLowerCase() && Math.abs(new Date(e.date) - d.date) < 864e5 * 2; });
-      out.push({ title: title, date: d.date, sure: d.sure, note: dup ? 'уже есть в приложении' : d.note, dup: dup,
+      // Месяца мало: без точной даты мероприятие не добавляем, иначе оно «состоялось» бы 1-го числа.
+      var hint = d.sure ? '' : d.date ? 'нет точной даты — укажи день' : d.note;
+      var dup = d.sure && Store.list('events').some(function (e) { return norm(e.title) === norm(title) && near(e.date, d.date); });
+      var twice = d.sure && out.some(function (o) { return o.date && norm(o.title) === norm(title) && near(o.date, d.date); });
+      out.push({ title: title, date: d.sure ? d.date : null, sure: d.sure, note: dup ? 'уже есть в приложении' : twice ? 'повтор в этом файле' : hint, dup: dup || twice,
         unitId: unitFrom(unitText), unitText: clean(unitText), ownerUid: owner, ownerText: ownerText,
         level: map.level != null ? clean(r[map.level]) : '', format: map.format != null ? clean(r[map.format]) : '',
-        place: map.place != null ? clean(r[map.place]) : '', on: !!d.date && !dup });
+        place: map.place != null ? clean(r[map.place]) : '', on: d.sure && !dup && !twice });
     });
     return { items: out, year: y0, how: how };
   }
@@ -194,20 +210,23 @@
       var me = App.me();
       var back = '<div class="bar"><button class="ib" data-go="events" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Загрузить план</h1></div>';
       var s = document.createElement('section'); s.className = 'screen on';
-      if (!Units.canBrief(me)) { s.innerHTML = back + UI.empty('cal', 'Нет прав', 'Загружать план могут председатель, заместитель и секретарь.'); return s; }
+      var own = Units.all.filter(function (u) { return Units.canBrief(me) || (me.heads || []).indexOf(u.id) >= 0; });
+      if (!own.length) { s.innerHTML = back + UI.empty('cal', 'Нет прав', 'План загружают руководство, руководители отделов и главы активов.'); return s; }
+      // Разобранный план держим только для того, кто его открыл.
+      if (last && last.by !== me.id) last = null;
       var people = Store.list('members').filter(function (m) { return m.status === 'active'; });
       var list = last ? last.items.map(function (it, i) {
         return '<div class="row imp' + (it.sure && !it.dup ? '' : ' warn') + '">' +
           '<input type="checkbox" class="cb" data-i="' + i + '"' + (it.on ? ' checked' : '') + ' aria-label="Добавить «' + esc(it.title) + '»">' +
           '<span style="flex:1;min-width:0"><b>' + esc(it.title) + '</b>' +
           '<span class="impf"><input class="inp" type="date" data-f="date" data-i="' + i + '" value="' + iso(it.date) + '" aria-label="Дата">' +
-          '<select class="inp" data-f="unitId" data-i="' + i + '" aria-label="Подразделение">' + Units.all.map(function (u) { return '<option value="' + u.id + '"' + (u.id === it.unitId ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select>' +
+          '<select class="inp" data-f="unitId" data-i="' + i + '" aria-label="Подразделение">' + own.map(function (u) { return '<option value="' + u.id + '"' + (u.id === it.unitId ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select>' +
           '<select class="inp" data-f="ownerUid" data-i="' + i + '" aria-label="Ответственный"><option value="">' + esc(it.ownerText ? 'Не найден: ' + it.ownerText : 'Ответственный — я') + '</option>' +
           people.map(function (m) { return '<option value="' + m.id + '"' + (m.id === it.ownerUid ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select></span>' +
           (it.note ? '<small class="late">' + esc(it.note) + '</small>' : '') +
           (it.level || it.format ? '<small>' + esc([it.level, it.format].filter(Boolean).join(' · ')) + '</small>' : '') + '</span></div>';
       }).join('') : '';
-      var n = last ? last.items.filter(function (x) { return x.on; }).length : 0;
+      var n = last ? last.items.filter(function (x) { return x.on && x.date; }).length : 0;
       s.innerHTML = back + '<div class="scroll">' +
         '<div class="card"><p style="font-size:15px">Выбери годовой план в формате Word (.docx). Приложение само найдёт таблицу, даты, подразделения и ответственных. Проверь список и добавь нужное.</p>' +
         '<label class="btn" style="display:grid;place-items:center;margin-top:12px;cursor:pointer">Выбрать файл<input type="file" id="planin" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden></label>' +
@@ -218,14 +237,26 @@
         var f = this.files[0]; if (!f) return;
         s.querySelector('#pmsg').textContent = 'Читаем «' + f.name + '»…';
         f.arrayBuffer().then(function (b) { return unzipFile(b, 'word/document.xml'); }).then(function (xml) {
-          last = recognize(tablesFrom(xml)); App.show();
+          last = recognize(tablesFrom(xml)); last.by = me.id;
+          // Глава загружает только своё: чужие строки снимаем с галочки, остальное — в его подразделение.
+          if (!Units.canBrief(me)) last.items.forEach(function (it) {
+            if (own.some(function (u) { return u.id === it.unitId; })) return;
+            if (it.unitText && it.unitId !== 'lead') { it.on = false; it.dup = true; it.note = 'чужое подразделение: ' + it.unitText; }
+            it.unitId = own[0].id;
+          });
+          App.show();
         }).catch(function (e) { s.querySelector('#pmsg').textContent = e.message; s.querySelector('#pmsg').classList.add('late'); });
       });
       s.addEventListener('change', function (e) {
         var t = e.target, i = t.dataset.i; if (i == null || !last) return;
         var it = last.items[i];
         if (t.classList.contains('cb')) it.on = t.checked;
-        else if (t.dataset.f === 'date') { it.date = t.value ? new Date(t.value + 'T12:00') : null; it.sure = !!it.date; it.note = it.date ? '' : 'дата не распознана'; }
+        else if (t.dataset.f === 'date') {
+          it.date = t.value ? new Date(t.value + 'T12:00') : null; it.sure = !!it.date;
+          if (!it.dup) { it.note = it.date ? '' : 'нет точной даты — укажи день'; it.on = !!it.date; }
+          var rw = t.closest('.row'), sm = rw.querySelector('small.late'); rw.querySelector('.cb').checked = it.on;
+          rw.classList.toggle('warn', !it.sure || !!it.dup); if (sm) sm.textContent = it.note;
+        }
         else it[t.dataset.f] = t.value || null;
         var k = last.items.filter(function (x) { return x.on && x.date; }).length, b = s.querySelector('#padd');
         if (b) { b.disabled = !k; b.textContent = 'Добавить ' + k + ' ' + UI.plural(k, 'мероприятие', 'мероприятия', 'мероприятий'); }
@@ -234,7 +265,7 @@
       if (add) add.addEventListener('click', function () {
         var k = 0;
         last.items.forEach(function (it) {
-          if (!it.on || !it.date) return;
+          if (!it.on || !it.date || !own.some(function (u) { return u.id === it.unitId; })) return;
           Store.put('events', { title: it.title.slice(0, 140), date: it.date.toISOString(), unitId: it.unitId, ownerUid: it.ownerUid || me.id,
             place: it.place || '', level: it.level, format: it.format, responsible: it.ownerText, kind: 'event', source: 'plan', at: new Date().toISOString() });
           k++;
@@ -276,17 +307,17 @@
       }).join('') + '</w:p>';
   }
   function cell(text, w, bold) { return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr>' + para(text, { bold: bold, size: 22 }) + '</w:tc>'; }
-  function planDocx(y0) {
+  function planDocx(y0, unit) {
     var from = new Date(y0, 8, 1), to = new Date(y0 + 1, 8, 1);
-    var evs = Store.list('events').filter(function (e) { var d = new Date(e.date); return d >= from && d < to; })
+    var evs = Store.list('events').filter(function (e) { var d = new Date(e.date); return d >= from && d < to && (!unit || unit === 'all' || e.unitId === unit); })
       .sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
     var widths = [600, 2600, 3600, 1700, 2200, 2200, 2000];
     var row = function (cells, bold) { return '<w:tr>' + cells.map(function (c, i) { return cell(c, widths[i], bold); }).join('') + '</w:tr>'; };
     var dd = function (iso) { var d = new Date(iso); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear() + ' г.'; };
-    var who = function (e) { var m = Store.get('members', e.ownerUid); return e.responsible || (m ? m.name : ''); };
-    var unitName = function (e) { var u = Units.unit(e.unitId); return u ? (u.id === 'lead' ? 'Студенческий совет' : u.name) : ''; };
+    var who = function (e) { var m = Store.get('members', e.ownerUid); return e.responsible ? e.responsible.replace(/,\s*/g, '\n') : m ? m.name : ''; };
+    var unitName = function (e) { return Report.unitTitle(e.unitId); };
     var border = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function (b) { return '<w:' + b + ' w:val="single" w:sz="4" w:space="0" w:color="000000"/>'; }).join('') + '</w:tblBorders>';
-    var body = para('ГОДОВОЙ ПЛАН РАБОТЫ СТУДЕНЧЕСКОГО СОВЕТА', { bold: true, center: true, size: 28 }) +
+    var body = para('ГОДОВОЙ ПЛАН РАБОТЫ ' + Report.who(unit || 'all').toUpperCase(), { bold: true, center: true, size: 28 }) +
       para('на ' + y0 + '/' + (y0 + 1) + ' учебный год', { center: true, size: 28, after: 240 }) +
       '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + border + '</w:tblPr><w:tblGrid>' + widths.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join('') + '</w:tblGrid>' +
       row(COLS, true) + evs.map(function (e, i) { return row([String(i + 1), unitName(e), e.title, dd(e.date), e.level || '', e.format || '', who(e)]); }).join('') + '</w:tbl>' +
@@ -299,17 +330,35 @@
       ['word/document.xml', head + '<w:document xmlns:w="' + W + '"><w:body>' + body + '</w:body></w:document>']
     ]) };
   }
-  function exportPlan() {
-    var n = new Date(), y0 = n.getMonth() >= 7 ? n.getFullYear() : n.getFullYear() - 1;
-    var r = planDocx(y0);
-    if (!r.count) return UI.toast('В учебном году ' + y0 + '/' + (y0 + 1) + ' пока нет мероприятий.');
+  function save(blob, name) {
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(r.blob);
-    a.download = 'Годовой план ' + y0 + '-' + (y0 + 1) + '.docx';
+    a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+  }
+  function savePlan(y0, unit) {
+    var r = planDocx(y0, unit);
+    if (!r.count) return UI.toast('За ' + y0 + '/' + (y0 + 1) + ' учебный год мероприятий нет.');
+    save(r.blob, 'Годовой план' + (unit === 'all' ? '' : ' ' + Report.who(unit)) + ' ' + y0 + '-' + (y0 + 1) + '.docx');
     UI.toast('Скачан план: ' + r.count + ' ' + UI.plural(r.count, 'мероприятие', 'мероприятия', 'мероприятий'));
   }
+  function exportPlan() {
+    var n = new Date(), y = n.getMonth() >= 7 ? n.getFullYear() : n.getFullYear() - 1, d = document.createElement('dialog');
+    d.className = 'dlg';
+    d.innerHTML = '<p class="dt">Годовой план</p><form class="form" style="padding:0"><label class="f">Чей план<select class="inp" name="u"><option value="all">Весь студсовет</option>' +
+      Units.all.filter(function (u) { return u.id !== 'lead'; }).map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + '</option>'; }).join('') +
+      '</select></label><label class="f">Учебный год<select class="inp" name="y">' + [y + 1, y, y - 1].map(function (v) { return '<option value="' + v + '"' + (v === y ? ' selected' : '') + '>' + v + '/' + (v + 1) + '</option>'; }).join('') +
+      '</select></label></form><div class="da"><button class="btn ghost sm" data-a="0">Отмена</button><button class="btn sm" data-a="1">Скачать</button></div>';
+    document.body.appendChild(d);
+    function close() { if (d.open) d.close(); d.remove(); }
+    d.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+    d.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-a]'); if (!b) { if (e.target === d) close(); return; }
+      var f = d.querySelector('form'), u = f.u.value, yy = +f.y.value; close();
+      if (b.dataset.a === '1') savePlan(yy, u);
+    });
+    d.showModal();
+  }
 
-  window.Plan = { unzipAll: unzipAll, zip: zip, planDocx: planDocx, exportPlan: exportPlan, recognize: recognize, tablesFrom: tablesFrom, unzipFile: unzipFile, parseDate: parseDate };
+  window.Plan = { save: save, unzipAll: unzipAll, zip: zip, planDocx: planDocx, exportPlan: exportPlan, recognize: recognize, tablesFrom: tablesFrom, unzipFile: unzipFile, parseDate: parseDate };
 })();

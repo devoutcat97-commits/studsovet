@@ -141,9 +141,9 @@
       // Документы — одно меню вместо трёх значков, чтобы заголовок помещался на телефоне.
       s.querySelector('#docs').addEventListener('click', function () {
         var opts = [];
-        if (Units.canManageAny(me)) opts.push(['report', 'Отчёт за месяц', 'Таблица и описательная часть для филиала']);
-        opts.push(['planout', 'Скачать годовой план', 'Word, все мероприятия учебного года']);
-        if (Units.canBrief(me)) opts.push(['importplan', 'Загрузить план из Word', 'Приложение само распознает таблицу']);
+        if (Units.seesBrief(me)) opts.push(['report', 'План и отчёт за месяц', 'Заполнить, сдать, принять, скачать']);
+        opts.push(['planout', 'Скачать годовой план', 'Word: весь студсовет, отдел или актив']);
+        if (Units.seesBrief(me)) opts.push(['importplan', 'Загрузить план из Word', 'Приложение само распознает таблицу']);
         var d = document.createElement('dialog'); d.className = 'dlg sheet';
         d.innerHTML = '<p class="dt">Документы</p>' + opts.map(function (o) {
           return '<button class="row" data-act="' + o[0] + '"><svg class="i"><use href="#' + (o[0] === 'planout' ? 'down' : o[0] === 'importplan' ? 'upload' : 'doc') + '"/></svg><span style="flex:1"><b>' + o[1] + '</b><small>' + o[2] + '</small></span></button>';
