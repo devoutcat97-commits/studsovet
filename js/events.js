@@ -200,6 +200,7 @@
         (ev.deleted ? '<div class="card"><p class="hint late">Мероприятие в корзине.</p></div>' : '') +
         (!ev.deleted && (ev.ownerUid === me.id || Units.isTop(me)) ? '<div class="card"><button class="row danger" id="evdel"><svg class="i"><use href="#trash"/></svg><span><b>Удалить мероприятие</b><small>Попадёт в корзину вместе с задачами, руководство сможет вернуть</small></span></button></div>' : '') +
         (can && !ev.deleted ? '<div class="card"><button class="row" data-go="editevent" data-arg="' + ev.id + '"><svg class="i"><use href="#settings"/></svg><span style="flex:1"><b>Изменить мероприятие</b><small>Название, дата, место, ответственный</small></span><svg class="i"><use href="#next"/></svg></button></div>' : '') +
+        (can ? '<div class="card"><button class="row" data-go="importfunc" data-arg="' + ev.id + '"><svg class="i"><use href="#upload"/></svg><span style="flex:1"><b>Загрузить функционал из Word</b><small>Таблица «Функционал · Срок · Что нужно · Ответственный» станет задачами</small></span><svg class="i"><use href="#next"/></svg></button></div>' : '') +
         (can && !ts.length && ev.templateId && tplById(ev.templateId) ? '<div class="card"><button class="row" id="mktasks"><svg class="i"><use href="#layers"/></svg><span style="flex:1"><b>Создать задачи по шаблону</b><small>«' + esc(tplById(ev.templateId).title) + '» — со сроками от даты встречи</small></span></button></div>' : '') +
         (can && series(ev).length ? '<div class="card"><button class="row danger" id="serdel"><svg class="i"><use href="#trash"/></svg><span><b>Удалить все следующие встречи</b><small>Ещё ' + series(ev).length + ' в серии</small></span></button></div>' : '') +
         (can && ts.length ? '<div class="card"><button class="row" id="savetpl" style="padding:4px 0"><svg class="i"><use href="#layers"/></svg><span><b>Сохранить как шаблон</b><small>Чек-лист со сроками «за N дней»</small></span></button></div>' : '') +
@@ -479,10 +480,9 @@
           if (!it.title.trim()) return;
           var d = it.day ? new Date(it.day + 'T18:00') : new Date(evd.getTime() - it.daysBefore * DAY);
           if (!it.day) d.setHours(18, 0, 0, 0);
-          (it.who && it.who.length ? it.who : [me.id]).forEach(function (uid) {
-            var nt = Store.put('tasks', { title: it.title.trim().slice(0, 140), deadline: d.toISOString(), assigneeUid: uid, unitId: ev.unitId, eventId: ev.id, status: 'todo', createdBy: me.id });
-            if (uid !== me.id && window.Push) Push.notify('task', nt.id);
-          });
+          var ids = it.who && it.who.length ? it.who : [me.id];
+          var nt = Store.put('tasks', { title: it.title.trim().slice(0, 140), deadline: d.toISOString(), assignees: ids, assigneeUid: ids[0], unitId: ev.unitId, eventId: ev.id, status: 'todo', createdBy: me.id });
+          if (ids.some(function (u) { return u !== me.id; }) && window.Push) Push.notify('task', nt.id);
         });
         App.go('event', ev.id);
       });

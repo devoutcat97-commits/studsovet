@@ -177,7 +177,7 @@
         }).join('') || '<p class="pnone">Ничего не запланировано</p>') + (evs.length > 4 ? '<p class="pmore">и ещё ' + (evs.length - 4) + '</p>' : '') + '</div>']);
 
         slides.push(['Просрочено', late.length ? '<ul class="pl">' + late.slice(0, 7).map(function (t) {
-          return '<li><span>' + esc(t.title) + '</span><span class="pw2">' + esc(who(t.assigneeUid)) + ' · <span class="late">' + esc(UI.dueLabel(t.deadline, now)) + '</span></span></li>';
+          return '<li><span>' + esc(t.title) + '</span><span class="pw2">' + esc(Tasks.names(t)) + ' · <span class="late">' + esc(UI.dueLabel(t.deadline, now)) + '</span></span></li>';
         }).join('') + '</ul>' + (late.length > 7 ? '<p class="pmore">и ещё ' + (late.length - 7) + '</p>' : '') : '<p class="pnone big">Всё в срок</p>']);
 
         slides.push(['Нагрузка', loadBars(people(), now, 8)]);
@@ -265,7 +265,7 @@
         if (!p.total) return s;
         var cur = stageOf({ deadline: now.toISOString() }, evD), past = evD < now;
         var lag = {};
-        p.ts.forEach(function (t) { if (UI.isOverdue(t, now)) lag[t.assigneeUid] = (lag[t.assigneeUid] || 0) + 1; });
+        p.ts.forEach(function (t) { if (UI.isOverdue(t, now)) Tasks.who(t).forEach(function (u) { lag[u] = (lag[u] || 0) + 1; }); });
         var stops = STAGES.map(function (st, i) {
           var ts = p.ts.filter(function (t) { return stageOf(t, evD) === i; }), d = ts.filter(function (t) { return t.status === 'done'; }).length;
           var bad = ts.some(function (t) { return UI.isOverdue(t, now); });
@@ -289,7 +289,7 @@
   // ---------- 4. Нагрузка по людям ----------
   function loadBars(list, now, limit) {
     var rows = list.map(function (m) {
-      var ts = open().filter(function (t) { return t.assigneeUid === m.id; });
+      var ts = open().filter(function (t) { return Tasks.has(t, m.id); });
       return { m: m, n: ts.length, l: ts.filter(function (t) { return UI.isOverdue(t, now); }).length };
     }).sort(function (a, b) { return b.n - a.n || b.l - a.l; });
     if (limit) rows = rows.slice(0, limit);
@@ -321,7 +321,7 @@
     var held = evs.filter(function (e) { return new Date(e.date) <= now; });
     var done = Store.list('tasks').filter(function (t) { return t.status === 'done' && inM(t.doneAt || t.deadline); });
     var guests = held.reduce(function (s, e) { return s + (+e.attendees || 0); }, 0);
-    var who = {}; done.forEach(function (t) { who[t.assigneeUid] = 1; });
+    var who = {}; done.forEach(function (t) { Tasks.who(t).forEach(function (u) { who[u] = 1; }); });
     var by = {}; done.forEach(function (t) { by[t.unitId] = (by[t.unitId] || 0) + 1; });
     var top = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; })[0];
     return { title: MON_NOM[mo], gen: MON_GEN[mo], held: held.length, planned: evs.length - held.length, done: done.length, guests: guests, people: Object.keys(who).length, top: top && Units.unit(top) ? Units.unit(top).name : '' };
@@ -468,7 +468,7 @@
         if (first) {
           first.classList.add('tcard');
           first.insertAdjacentHTML('beforebegin', '<div class="thero' + (late ? ' bad' : done ? ' ok' : '') + '" style="--u:' + Units.color(t.unitId) + '">' +
-            '<span class="tu">' + esc(u ? u.name : 'Задача') + (ev ? ' · ' + esc(ev.title) : '') + '</span>' +
+            '<span class="tu">' + esc(u ? Tasks.unitName(u.id) : 'Задача') + (ev ? ' · ' + esc(ev.title) : '') + '</span>' +
             '<h2>' + esc(t.title) + '</h2><div class="tcd"><b class="num">' + big + '</b><span>' + cap + '</span></div></div>');
           var h = first.querySelector('h2'); if (h) h.remove();
           var tg = first.querySelector('.tag.late'); if (tg) tg.remove();
@@ -513,7 +513,7 @@
           }).length;
         });
         var max = Math.max(1, Math.max.apply(null, weeks)), total = weeks.reduce(function (x, y) { return x + y; }, 0);
-        var evN = Store.list('events').filter(function (e) { return new Date(e.date) < now && (e.ownerUid === me.id || Store.get('going', e.id + '_' + me.id) || Store.list('tasks').some(function (t) { return t.eventId === e.id && t.assigneeUid === me.id; })); }).length;
+        var evN = Store.list('events').filter(function (e) { return new Date(e.date) < now && (e.ownerUid === me.id || Store.get('going', e.id + '_' + me.id) || Store.list('tasks').some(function (t) { return t.eventId === e.id && Tasks.has(t, me.id); })); }).length;
         tiles.insertAdjacentHTML('afterend', '<div class="card contrib"><h2>Мой вклад <span class="hint">за 4 недели</span></h2>' +
           (total ? '<div class="bars" role="img" aria-label="Закрыто задач по неделям: ' + weeks.join(', ') + '">' + weeks.map(function (n, i) {
             return '<span class="bw"><span class="bn num">' + n + '</span><i style="height:' + Math.max(6, n / max * 100) + '%"' + (i === 3 ? ' class="now"' : '') + '></i><small>' + ['3 нед. назад', '2 нед. назад', 'прошлая', 'эта'][i] + '</small></span>';

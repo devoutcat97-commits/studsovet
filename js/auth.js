@@ -241,8 +241,7 @@
           .catch(function (e) { UI.toast(Cloud.human(e)); }).then(function () { b.disabled = false; });
       });
       if (f.left) f.left.addEventListener('click', function () {
-        var left = Store.list('tasks').filter(function (t) { return t.assigneeUid === m.id && t.status !== 'done'; }).length;
-        var open = Store.list('tasks').filter(function (t) { return t.assigneeUid === m.id && t.status !== 'done'; });
+        var open = Store.list('tasks').filter(function (t) { return Tasks.has(t, m.id) && t.status !== 'done'; });
         var others = Store.list('members').filter(function (x) { return x.status === 'active' && x.id !== m.id; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
         var d = document.createElement('dialog'); d.className = 'dlg';
         d.innerHTML = '<form method="dialog"><p class="dt">' + esc(m.name) + ' больше не в составе?</p><p class="hint">Доступ к приложению закроется.</p>' +
@@ -256,7 +255,8 @@
           e.preventDefault();
           var ok = e.submitter && e.submitter.value === 'ok', to = d.querySelector('[name=to]') && d.querySelector('[name=to]').value;
           close(); if (!ok) return;
-          if (to) open.forEach(function (t) { t = Store.get('tasks', t.id) || t; t.assigneeUid = to; Store.put('tasks', t); if (window.Push) Push.notify('task', t.id); });
+          // В совместной задаче ушедшего заменяем на нового, остальные исполнители остаются.
+          if (to) open.forEach(function (t) { t = Store.get('tasks', t.id) || t; var ids = Tasks.who(t).map(function (u) { return u === m.id ? to : u; }).filter(function (u, i, a) { return a.indexOf(u) === i; }); t.assignees = ids; t.assigneeUid = ids[0]; Store.put('tasks', t); if (window.Push) Push.notify('task', t.id); });
           m = Store.get('members', id) || m; m.status = 'left'; m.leftAt = new Date().toISOString(); Store.put('members', m);
           UI.toast(to ? 'Доступ закрыт, задачи переданы: ' + open.length : 'Доступ закрыт');
           App.go('people');

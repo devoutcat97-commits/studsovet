@@ -120,7 +120,7 @@
         .sort(function (a, b) { return new Date(a.deadline) - new Date(b.deadline); });
       var evs = Store.list('events').filter(function (e) { return new Date(e.date) >= today; })
         .sort(function (a, b) { return new Date(a.date) - new Date(b.date); }).slice(0, 5);
-      var who = function (t) { var m = Store.get('members', t.assigneeUid); return m ? m.name : '—'; };
+      var who = function (t) { return Tasks.names(t) || '—'; };
       var trow = function (t, bad) {
         return '<li><span class="pt">' + esc(t.title) + '</span><span class="pw2">' + esc(who(t)) + ' · <span' + (bad ? ' class="late"' : '') + '>' + esc(UI.dueLabel(t.deadline, now)) + '</span></span></li>';
       };

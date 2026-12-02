@@ -284,6 +284,123 @@
     }
   });
 
+  // ---------- Функционал мероприятия из Word: блок → совместная задача с пунктами ----------
+  // Колонки: «Функционал» (блок), «Срок», «Что нужно» (пункты через «-»), «Ответственный» (Фамилия И., по строкам).
+  var FUNC = { title: /функционал|блок|направлени|наименован|задач[аи]?$/i, date: /срок|дата/i, items: /что нужно|что сделать|содержан|описан|подзадач/i, who: /ответствен|исполнител/i };
+  function funcHeader(rows) {
+    for (var i = 0; i < Math.min(rows.length, 4); i++) {
+      var map = {};
+      rows[i].forEach(function (c, j) { Object.keys(FUNC).forEach(function (f) { if (map[f] == null && FUNC[f].test(c.trim()) && c.length < 40) map[f] = j; }); });
+      if (map.title != null && (map.items != null || map.who != null)) return { row: i, map: map };
+    }
+    return null;
+  }
+  // Люди из ячейки: «Фамилия И.» по строкам; «+ заместители», «???» и не найденные — текстом.
+  function people(cell) {
+    var ids = [], rest = [];
+    String(cell || '').split(/\n|,|;/).map(function (l) { return l.trim(); }).filter(Boolean).forEach(function (l) {
+      var id = /^[+?]/.test(l) ? null : Tasks.findMember(l.split(/\s+/)[0]);
+      if (id && ids.indexOf(id) < 0) ids.push(id); else if (!id) rest.push(l);
+    });
+    return { ids: ids, note: rest.join('; ') };
+  }
+  // «- бейджи (Гоша)» → пункт «бейджи» с человеком; строки без «-» — пояснения в подробности.
+  function points(cell) {
+    var items = [], notes = [];
+    String(cell || '').split('\n').forEach(function (l) {
+      l = l.trim(); if (!l) return;
+      if (/^[-–•*]/.test(l)) {
+        var t = l.replace(/^[-–•*]\s*/, ''), m = /^(.*\S)\s*\(([^()]{2,40})\)\s*$/.exec(t), it = { t: (m ? m[1] : t).slice(0, 300), done: false };
+        // В скобках бывает и человек «(Гоша)», «(кураторы)», и пояснение «(организаторам, спикерам и участникам)».
+        if (m) { var id = Tasks.findMember(m[2]); if (id) it.uid = id; else if (/^([А-ЯЁ][а-яё.]*|куратор\S*|ведущ\S*|все\s.+)(\s[А-ЯЁ][а-яё.]*)?$/.test(m[2].trim()) && m[2].length <= 25) it.whoText = m[2]; else it.t = t.slice(0, 300); }
+        items.push(it);
+      } else if (items.length && /^[а-яё]/.test(l) && !/:$/.test(l)) items[items.length - 1].t += ' ' + l;
+      else notes.push(l);
+    });
+    return { items: items, notes: notes.join('\n') };
+  }
+  function recognizeFunc(doc, ev) {
+    var pick = null;
+    doc.tables.forEach(function (rows) { if (!pick) { var h = funcHeader(rows); if (h) pick = { rows: rows, h: h }; } });
+    if (!pick) return { items: [], how: 'Не нашёл таблицу с колонками «Функционал» и «Что нужно» или «Ответственный».' };
+    var evDate = new Date(ev.date), y0 = evDate.getMonth() >= 7 ? evDate.getFullYear() : evDate.getFullYear() - 1, map = pick.h.map;
+    var out = pick.rows.slice(pick.h.row + 1).map(function (r) {
+      var title = String(r[map.title] || '').replace(/\s+/g, ' ').trim();
+      if (!title) return null;
+      var raw = map.date != null ? String(r[map.date] || '').trim() : '', d = parseDate(raw, y0);
+      // «во время ША», «за неделю» — срок по мероприятию; дата позже мероприятия — тоже, с пометкой.
+      var date = d.sure ? d.date : null, note = '';
+      if (!date) { date = new Date(evDate); note = raw ? 'срок «' + raw.replace(/\s+/g, ' ') + '» — поставили день мероприятия' : 'срока нет — поставили день мероприятия'; }
+      if (d.sure && /\n/.test(raw)) note = 'в сроке несколько дат — взяли первую';
+      var p = people(map.who != null ? r[map.who] : ''), pt = points(map.items != null ? r[map.items] : '');
+      var details = [pt.notes, raw && !d.sure ? 'Срок по документу: ' + raw.replace(/\s+/g, ' ') : '', d.sure && /\n/.test(raw) ? 'Сроки по документу: ' + raw.replace(/\n/g, '; ') : '',
+        p.note ? 'Ещё ответственные по документу: ' + p.note : ''].filter(Boolean).join('\n');
+      return { title: title.slice(0, 140), date: date, note: note, ids: p.ids, whoNote: p.note, items: pt.items, details: details.slice(0, 2000), on: true };
+    }).filter(Boolean);
+    return { items: out, how: 'Найдено блоков: ' + out.length + '. Проверь сроки и людей — жёлтым то, что стоит посмотреть.' };
+  }
+  var lastFunc = null;
+  App.screen('importfunc', {
+    tab: 'events',
+    render: function (eventId) {
+      var me = App.me(), ev = Store.get('events', eventId);
+      var back = '<div class="bar"><button class="ib" data-go="event" data-arg="' + esc(eventId || '') + '" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Функционал из Word</h1></div>';
+      var s = document.createElement('section'); s.className = 'screen on';
+      if (!ev || !Events.canEditEvent(me, ev)) { s.innerHTML = back + UI.empty('cal', 'Нет прав', 'Загружать функционал может руководство, руководитель подразделения или ответственный за мероприятие.'); return s; }
+      if (lastFunc && (lastFunc.ev !== eventId || lastFunc.by !== me.id)) lastFunc = null;
+      var list = lastFunc ? lastFunc.items : [], n = list.filter(function (x) { return x.on; }).length;
+      var iso = function (d) { return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+      s.innerHTML = back + '<div class="scroll"><div class="card"><p style="font-size:15px">Мероприятие «' + esc(ev.title) + '». Выбери документ с таблицей функционала: каждый блок станет задачей с пунктами-галочками, ответственные — её исполнителями.</p>' +
+        '<label class="btn" style="display:grid;place-items:center;margin-top:12px;cursor:pointer">Выбрать файл<input type="file" id="funcin" accept=".docx" hidden></label>' +
+        '<p class="hint" id="fmsg2" style="margin-top:8px">' + (lastFunc ? esc(lastFunc.how) : '') + '</p></div>' +
+        (list.length ? '<div class="card">' + list.map(function (it, i) {
+          var warn = it.note || it.whoNote || !it.ids.length;
+          return '<div class="row imp' + (warn ? ' warn' : '') + '"><input type="checkbox" class="cb" data-i="' + i + '"' + (it.on ? ' checked' : '') + ' aria-label="Добавить «' + esc(it.title) + '»">' +
+            '<span style="flex:1;min-width:0"><b>' + esc(it.title) + '</b>' +
+            '<span class="impf"><input class="inp" type="date" data-f="date" data-i="' + i + '" value="' + iso(it.date) + '" aria-label="Срок «' + esc(it.title) + '»">' +
+            '<button type="button" class="inp pickbtn sm" data-pick="' + i + '"><span>' + esc(it.ids.length ? UI.peopleLabel(it.ids, me.id) : 'Нужен человек') + '</span><svg class="i"><use href="#users"/></svg></button></span>' +
+            '<small>' + (it.items.length ? 'Пунктов: ' + it.items.length : 'Без пунктов') + '</small>' +
+            (it.whoNote ? '<small class="late">Не нашёл в составе: ' + esc(it.whoNote) + '</small>' : '') + (it.note ? '<small class="late">' + esc(it.note) + '</small>' : '') + '</span></div>';
+        }).join('') + '</div><div style="padding:14px"><button class="btn" id="fadd"' + (n ? '' : ' disabled') + '>Создать ' + n + ' ' + UI.plural(n, 'задачу', 'задачи', 'задач') + '</button></div>' : '') + '</div>';
+      s.querySelector('#funcin').addEventListener('change', function () {
+        var f = this.files[0]; if (!f) return;
+        s.querySelector('#fmsg2').textContent = 'Читаем «' + f.name + '»…';
+        f.arrayBuffer().then(function (b) { return unzipFile(b, 'word/document.xml'); }).then(function (xml) {
+          lastFunc = recognizeFunc(tablesFrom(xml), ev); lastFunc.ev = eventId; lastFunc.by = me.id; App.show();
+        }).catch(function (e) { if (lastFunc) { lastFunc = null; App.show(); } var m = document.querySelector('#fmsg2'); m.textContent = e.message; m.classList.add('late'); });
+      });
+      s.addEventListener('change', function (e) {
+        var t = e.target, i = t.dataset.i; if (i == null || !lastFunc) return;
+        var it = lastFunc.items[i];
+        if (t.classList.contains('cb')) it.on = t.checked;
+        else if (t.dataset.f === 'date' && t.value) { var d = new Date(t.value + 'T18:00'); it.date = d; it.note = ''; }
+        var k = lastFunc.items.filter(function (x) { return x.on; }).length, b = s.querySelector('#fadd');
+        if (b) { b.disabled = !k; b.textContent = 'Создать ' + k + ' ' + UI.plural(k, 'задачу', 'задачи', 'задач'); }
+      });
+      s.addEventListener('click', function (e) {
+        var pk = e.target.closest('[data-pick]'); if (!pk) return;
+        var it = lastFunc.items[+pk.dataset.pick];
+        UI.pickPeople(it.ids.length ? it.ids : [], it.title).then(function (ids) { if (ids) { it.ids = ids; App.show(); } });
+      });
+      var add = s.querySelector('#fadd');
+      if (add) add.addEventListener('click', function () {
+        var k = 0;
+        lastFunc.items.forEach(function (it) {
+          if (!it.on) return;
+          var d = new Date(it.date); if (d.getHours() === 0 || d.getHours() === 12) d.setHours(18, 0, 0, 0);
+          var nt = Store.put('tasks', { title: it.title, deadline: d.toISOString(), assignees: it.ids, assigneeUid: it.ids[0] || null, open: !it.ids.length,
+            items: it.items, details: it.details, unitId: ev.unitId, eventId: ev.id, status: 'todo', createdBy: me.id, source: 'func' });
+          if (window.Push && it.ids.some(function (u) { return u !== me.id; })) Push.notify('task', nt.id);
+          k++;
+        });
+        lastFunc = null;
+        UI.toast('Создано задач: ' + k);
+        App.go('event', ev.id);
+      });
+      return s;
+    }
+  });
+
   // ---------- Выгрузка в Word ----------
   var CRC = (function () { var t = []; for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
@@ -382,5 +499,5 @@
     d.showModal();
   }
 
-  window.Plan = { save: save, unzipAll: unzipAll, zip: zip, planDocx: planDocx, exportPlan: exportPlan, recognize: recognize, tablesFrom: tablesFrom, unzipFile: unzipFile, parseDate: parseDate };
+  window.Plan = { recognizeFunc: recognizeFunc, save: save, unzipAll: unzipAll, zip: zip, planDocx: planDocx, exportPlan: exportPlan, recognize: recognize, tablesFrom: tablesFrom, unzipFile: unzipFile, parseDate: parseDate };
 })();

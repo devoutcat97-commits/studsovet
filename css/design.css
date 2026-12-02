@@ -361,3 +361,9 @@ body:has(.updbar) .composer{margin-bottom:76px}
 /* «С чего начать» */
 .onb h2{display:flex;align-items:center;gap:8px}.onb h2 .link{margin-left:auto;font-size:14px}
 .onb .row[disabled]{opacity:.55}.onb .check{pointer-events:none}
+
+/* Пункты внутри задачи */
+.items .row.item{align-items:flex-start;gap:12px;padding:10px 0;cursor:pointer}
+.items .row.item input{width:22px;height:22px;margin-top:1px;accent-color:#951A1D;flex:none}
+.items .row.item small{display:block;color:var(--text-2);font-size:13px}
+.items .row.item.done-t span{text-decoration:line-through;color:var(--text-2)}

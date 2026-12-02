@@ -71,9 +71,14 @@ service cloud.firestore {
     match /tasks/{id} {
       allow read: if isMember();
       allow create: if manages(request.resource.data.unitId) || ownsEvent(request.resource.data.get('eventId', null));
-      // Исполнитель меняет только статус своей задачи.
+      // Исполнитель (в совместной задаче — любой из списка) меняет только статус и отметки пунктов.
+      // «Нужен человек»: любой участник может взять задачу себе — и больше ничего в ней не менять.
       allow update: if manages(resource.data.unitId) || ownsEvent(resource.data.get('eventId', null))
-        || (isMember() && resource.data.assigneeUid == request.auth.uid && onlyChanged(['status', 'doneAt']));
+        || (isMember() && (resource.data.get('assigneeUid', null) == request.auth.uid || request.auth.uid in resource.data.get('assignees', []))
+            && onlyChanged(['status', 'doneAt', 'items']))
+        || (isMember() && resource.data.get('open', false) == true && resource.data.get('assignees', []).size() == 0
+            && request.resource.data.assignees == [request.auth.uid] && request.resource.data.assigneeUid == request.auth.uid
+            && request.resource.data.open == false && onlyChanged(['assignees', 'assigneeUid', 'open']));
       allow delete: if manages(resource.data.unitId) || ownsEvent(resource.data.get('eventId', null));
     }
 
