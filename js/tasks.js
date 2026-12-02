@@ -24,6 +24,8 @@
   function pick(f, me) {
     var all = Store.list('tasks');
     if (f === 'mine') return all.filter(function (t) { return has(t, me.id); });
+    // Личные задачи других в общих списках не показываем (руководство видит всё).
+    all = all.filter(function (t) { return !t.personal || has(t, me.id) || Units.isTop(me); });
     if (f === 'unit') { var u = myUnits(me); return all.filter(function (t) { return u.indexOf(t.unitId) >= 0; }); }
     return all;
   }
@@ -34,7 +36,7 @@
     var ev = t.eventId && Store.get('events', t.eventId);
     var when = done ? 'Готово' : late ? 'Просрочено · ' + UI.dueLabel(t.deadline, now) : UI.dueLabel(t.deadline, now);
     var n = (t.items || []).length, pts = n ? (n - itemsLeft(t)) + ' из ' + n : '';
-    var sub = [withWho || t.open ? names(t) : '', when, pts, ev ? ev.title : ''].filter(Boolean).join(' · ');
+    var sub = [t.personal ? 'личная' : '', withWho || t.open ? names(t) : '', when, pts, ev ? ev.title : ''].filter(Boolean).join(' · ');
     return '<div class="row' + (done ? ' done-t' : '') + '">' +
       '<button class="check' + (done ? ' done' : '') + (done && t.id === justDone ? ' pop' : '') + '" data-done="' + t.id + '" aria-label="' + (done ? 'Вернуть в работу' : 'Отметить выполненной') + '" aria-pressed="' + done + '">' +
       (done ? '<svg class="i" style="width:16px;height:16px"><use href="#ok"/></svg>' : '') + '</button>' +
@@ -54,7 +56,7 @@
         '<span style="flex:1;min-width:0">' + esc(it.t) + (p ? '<small>' + esc(p) + '</small>' : '') + '</span></label>';
     }).join('') + '</div>';
   }
-  function canManageTask(me, t) { return Units.canManage(me, t.unitId) || ownsEvent(me, t.eventId); }
+  function canManageTask(me, t) { return (t.personal && t.createdBy === me.id) || Units.canManage(me, t.unitId) || ownsEvent(me, t.eventId); }
   function canEdit(me, t) { return has(t, me.id) || Units.canManage(me, t.unitId) || ownsEvent(me, t.eventId); }
   var justDone = null;
   // Тому, кто поставил задачу, — пуш «выполнено» (если это не он сам).
@@ -118,7 +120,7 @@
       }
       var s = el('<div class="bar"><h1>Задачи</h1><button class="ib" data-go="search" aria-label="Поиск"><svg class="i"><use href="#search"/></svg></button></div><div class="chips" role="group" aria-label="Какие задачи">' + chips + '</div>' +
         '<div class="scroll"' + (filter === 'done' ? '' : ' data-leave') + '>' + body + '</div>' +
-        '<button class="fab adm flex" data-go="newtask"><svg class="i"><use href="#plus"/></svg>Задача</button>');
+        '<button class="fab flex" data-go="newtask"><svg class="i"><use href="#plus"/></svg>Задача</button>');
       s.querySelector('.chips').addEventListener('click', function (e) {
         var c = e.target.closest('[data-f]'); if (c) { filter = c.dataset.f; App.show(); }
       });
@@ -226,6 +228,29 @@
   }
   function itemsText(list) { return (list || []).map(function (i) { return i.t + (i.uid ? ' — ' + member(i.uid).name.split(' ').slice(-1)[0] : i.whoText ? ' — ' + i.whoText : ''); }).join('\n'); }
 
+  // Личная задача: любой ставит задачу только себе (напоминалка). Видят её он и руководство.
+  function personalForm(me) {
+    var tomorrow = new Date(Date.now() + 864e5); tomorrow.setHours(18, 0, 0, 0);
+    var local = new Date(tomorrow - tomorrow.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+    var s = el('<div class="bar"><button class="ib" data-go="tasks" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Личная задача</h1></div>' +
+      '<div class="scroll"><form class="form" novalidate><p class="hint">Задача для себя: придёт напоминание за час до срока. Видят её только ты и руководство.</p>' +
+      '<label class="f">Что сделать<input class="inp" name="title" required maxlength="140" placeholder="Например, забрать грамоты"></label>' +
+      '<label class="f">Срок<input class="inp" type="datetime-local" name="deadline" required value="' + local + '"></label>' +
+      '<label class="f">Что нужно <span class="hint">необязательно: каждый пункт с новой строки</span><textarea class="inp" name="items" rows="3" maxlength="3000"></textarea></label>' +
+      '<label class="f">Подробности <span class="hint">необязательно</span><textarea class="inp" name="details" rows="3" maxlength="2000"></textarea></label>' +
+      '<p class="hint late" id="err" hidden></p><button class="btn">Создать</button></form></div>');
+    var f = s.querySelector('form');
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!f.title.value.trim() || !f.deadline.value) { var err = s.querySelector('#err'); err.hidden = false; err.textContent = 'Напиши, что сделать, и выбери срок.'; return; }
+      Store.put('tasks', { title: f.title.value.trim(), personal: true, assignees: [me.id], assigneeUid: me.id, open: false, deadline: new Date(f.deadline.value).toISOString(),
+        unitId: ((me.positions || [])[0] || { unitId: 'lead' }).unitId, eventId: null, details: f.details.value.trim(), items: parseItems(f.items.value), status: 'todo', createdBy: me.id });
+      UI.toast('Личная задача создана');
+      App.go('tasks');
+    });
+    return s;
+  }
+
   var draftWho = null; // кого выбрали в недописанной задаче
   App.screen('newtask', {
     tab: 'tasks',
@@ -233,6 +258,7 @@
       var me = App.me();
       var own = eventId && ownsEvent(me, eventId) ? Store.get('events', eventId).unitId : null;
       var units = Units.all.filter(function (u) { return Units.canManage(me, u.id) || u.id === own; });
+      if (!units.length) return personalForm(me);
       if (!units.length) return el('<div class="bar"><button class="ib" data-go="tasks" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Новая задача</h1></div><div class="empty"><b>Нет прав</b>Ставить задачи могут руководство, руководители отделов и главы активов. Попроси разрешение у председателя.</div>');
       var people = Store.list('members').filter(function (m) { return m.status === 'active'; });
       var events = Store.list('events').filter(function (e) { return new Date(e.date) >= new Date(new Date().toDateString()); });
@@ -253,7 +279,7 @@
         '<p class="hint late" id="err" hidden></p>' +
         '<button class="btn">Создать задачу</button></form></div>');
       var f = s.querySelector('form'), who = draftWho || [me.id], wb = s.querySelector('#who');
-      function showWho() { wb.firstChild.textContent = UI.peopleLabel(who, me.id); wb.setAttribute('aria-label', 'Исполнители: ' + UI.peopleLabel(who, me.id) + '. Изменить'); }
+      function showWho() { if (!wb) return; wb.firstChild.textContent = UI.peopleLabel(who, me.id); wb.setAttribute('aria-label', 'Исполнители: ' + UI.peopleLabel(who, me.id) + '. Изменить'); }
       showWho();
       wb.addEventListener('click', function () { UI.pickPeople(who, 'Кто исполняет').then(function (ids) { if (ids) { who = draftWho = ids; showWho(); } wb.focus(); }); });
       if (eventId) { var ev = Store.get('events', eventId); if (ev && units.some(function (u) { return u.id === ev.unitId; })) f.unit.value = ev.unitId; }
@@ -283,27 +309,28 @@
       var d = new Date(t.deadline), local = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16), sel = who(t).slice();
       var s = el(head + '<div class="scroll"><form class="form" novalidate>' +
         '<label class="f">Что сделать<input class="inp" name="title" required maxlength="140" value="' + esc(t.title) + '"></label>' +
-        '<div class="f">Исполнители<button type="button" class="inp pickbtn" id="who"><span></span><svg class="i"><use href="#users"/></svg></button></div>' +
-        '<label class="consent"><input type="checkbox" name="open"' + (t.open && !who(t).length ? ' checked' : '') + '> Нужен человек — пусть кто-то возьмёт себе</label>' +
+        (t.personal ? '' : '<div class="f">Исполнители<button type="button" class="inp pickbtn" id="who"><span></span><svg class="i"><use href="#users"/></svg></button></div>' +
+        '<label class="consent"><input type="checkbox" name="open"' + (t.open && !who(t).length ? ' checked' : '') + '> Нужен человек — пусть кто-то возьмёт себе</label>') +
         '<label class="f">Срок<input class="inp" type="datetime-local" name="deadline" required value="' + local + '"></label>' +
         '<label class="f">Что нужно <span class="hint">каждый пункт с новой строки, человека — после тире</span><textarea class="inp" name="items" rows="5" maxlength="3000">' + esc(itemsText(t.items)) + '</textarea></label>' +
         '<label class="f">Подробности <span class="hint">необязательно</span><textarea class="inp" name="details" rows="4" maxlength="2000">' + esc(t.details || '') + '</textarea></label>' +
         '<p class="hint late" id="err" hidden></p><button class="btn">Сохранить</button></form></div>');
       var f = s.querySelector('form'), wb = s.querySelector('#who');
-      var was = { title: t.title, who: sel.join(), open: f.open.checked, deadline: local, details: t.details || '', items: itemsText(t.items) };
-      function showWho() { wb.firstChild.textContent = sel.length ? UI.peopleLabel(sel, me.id) : 'Никого'; }
+      var was = { title: t.title, who: sel.join(), open: !!(f.open && f.open.checked), deadline: local, details: t.details || '', items: itemsText(t.items) };
+      function showWho() { if (!wb) return; wb.firstChild.textContent = sel.length ? UI.peopleLabel(sel, me.id) : 'Никого'; }
       showWho();
-      wb.addEventListener('click', function () { UI.pickPeople(sel, 'Кто исполняет').then(function (ids) { if (ids) { sel = ids; f.open.checked = false; showWho(); } wb.focus(); }); });
+      if (wb) wb.addEventListener('click', function () { UI.pickPeople(sel, 'Кто исполняет').then(function (ids) { if (ids) { sel = ids; if (f.open) f.open.checked = false; showWho(); } wb.focus(); }); });
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         var err = s.querySelector('#err');
         if (!f.title.value.trim() || !f.deadline.value) { err.hidden = false; err.textContent = 'Нужны название и срок.'; return; }
-        if (!f.open.checked && !sel.length) { err.hidden = false; err.textContent = 'Выбери исполнителя или отметь «Нужен человек».'; return; }
+        var openOn = !!(f.open && f.open.checked);
+        if (!openOn && !sel.length) { err.hidden = false; err.textContent = 'Выбери исполнителя или отметь «Нужен человек».'; return; }
         // Пока форма была открыта, задачу мог изменить другой: берём свежую и меняем только тронутые поля.
         var cur = Store.get('tasks', id);
         if (!cur || cur.deleted) { UI.toast('Задачу за это время удалили.'); return App.go('tasks'); }
-        var ids = f.open.checked ? [] : sel, added = ids.filter(function (u) { return !has(cur, u); });
-        if (ids.join() !== was.who || f.open.checked !== was.open) { cur.assignees = ids; cur.assigneeUid = ids[0] || null; cur.open = f.open.checked; }
+        var ids = openOn ? [] : sel, added = ids.filter(function (u) { return !has(cur, u); });
+        if (ids.join() !== was.who || openOn !== was.open) { cur.assignees = ids; cur.assigneeUid = ids[0] || null; cur.open = openOn; }
         if (f.title.value.trim() !== was.title) cur.title = f.title.value.trim();
         if (f.deadline.value !== was.deadline) cur.deadline = new Date(f.deadline.value).toISOString();
         if (f.details.value.trim() !== was.details) cur.details = f.details.value.trim();

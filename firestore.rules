@@ -70,16 +70,20 @@ service cloud.firestore {
 
     match /tasks/{id} {
       allow read: if isMember();
-      allow create: if manages(request.resource.data.unitId) || ownsEvent(request.resource.data.get('eventId', null));
+      // Личная задача: любой участник ставит её только себе.
+      function personalOwn(d) { return d.get('personal', false) == true && d.createdBy == request.auth.uid && d.assignees == [request.auth.uid] && d.assigneeUid == request.auth.uid; }
+      allow create: if manages(request.resource.data.unitId) || ownsEvent(request.resource.data.get('eventId', null))
+        || (isMember() && personalOwn(request.resource.data));
       // Исполнитель (в совместной задаче — любой из списка) меняет только статус и отметки пунктов.
       // «Нужен человек»: любой участник может взять задачу себе — и больше ничего в ней не менять.
       allow update: if manages(resource.data.unitId) || ownsEvent(resource.data.get('eventId', null))
         || (isMember() && (resource.data.get('assigneeUid', null) == request.auth.uid || request.auth.uid in resource.data.get('assignees', []))
             && onlyChanged(['status', 'doneAt', 'items']))
+        || (isMember() && personalOwn(resource.data) && personalOwn(request.resource.data))
         || (isMember() && resource.data.get('open', false) == true && resource.data.get('assignees', []).size() == 0
             && request.resource.data.assignees == [request.auth.uid] && request.resource.data.assigneeUid == request.auth.uid
             && request.resource.data.open == false && onlyChanged(['assignees', 'assigneeUid', 'open']));
-      allow delete: if manages(resource.data.unitId) || ownsEvent(resource.data.get('eventId', null));
+      allow delete: if manages(resource.data.unitId) || ownsEvent(resource.data.get('eventId', null)) || (isMember() && personalOwn(resource.data));
     }
 
     match /comments/{id} {
