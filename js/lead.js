@@ -41,7 +41,7 @@
         if (a) { Store.put('reads', { id: a.dataset.ack + '_' + me.id, annId: a.dataset.ack, uid: me.id, at: new Date().toISOString() }); App.show(); }
         if (r) UI.confirm('Удалить запись для руководителей?', 'Удалить', true).then(function (ok) {
           if (!ok) return;
-          var p = Store.get('leads', r.dataset.rm); p.deleted = true; Store.put('leads', p); App.show();
+          Bin.drop('leads', Store.get('leads', r.dataset.rm), me); App.show(); UI.toast('Запись в корзине');
         });
       });
       return s;
@@ -79,22 +79,56 @@
     }
   });
 
-  // ---------- Корзина ----------
+  // ---------- Корзина: всё удалённое, хранится 2 недели, потом сервер стирает насовсем ----------
+  var KEEP = 14;
+  var KINDS = [['events', 'Мероприятие', 'cal'], ['tasks', 'Задача', 'tasks'], ['announcements', 'Объявление', 'mega'], ['leads', 'Руководителям', 'flag'], ['templates', 'Шаблон', 'layers']];
+  // Мероприятия и задачи своего подразделения видят и главы; остальное — только руководство.
+  function sees(me, kind, x) {
+    if (Units.isTop(me)) return true;
+    return (kind === 'events' || kind === 'tasks') && (me.heads || []).indexOf(x.unitId) >= 0;
+  }
+  function binList(me) {
+    var out = [];
+    KINDS.forEach(function (k) {
+      Store.list(k[0], true).forEach(function (x) {
+        // Задачи, удалённые вместе с мероприятием, вернутся вместе с ним — отдельно не показываем.
+        if (x.deleted && !x.deletedWith && sees(me, k[0], x)) out.push({ kind: k, x: x });
+      });
+    });
+    return out.sort(function (a, b) { return (a.x.deletedAt || '') < (b.x.deletedAt || '') ? 1 : -1; });
+  }
+  window.Bin = {
+    drop: function (name, x, me) {
+      if (!x) return;
+      x.deleted = true; x.deletedAt = new Date().toISOString(); x.deletedBy = me.id;
+      Store.put(name, x);
+    },
+    restore: function (name, x) {
+      if (name === 'events') return Events.trash(x, App.me(), false);
+      x.deleted = false; x.deletedAt = null; x.deletedBy = null;
+      Store.put(name, x);
+    },
+    visible: function (me) { return Units.isTop(me) || Units.isHead(me); }
+  };
   App.screen('trash', {
     tab: 'more',
     render: function () {
-      var me = App.me();
-      if (!Units.isTop(me)) return el(back('more', 'Корзина') + UI.empty('trash', 'Нет доступа', 'Корзину видят председатель, заместитель и админ.'));
-      var list = Store.list('events', true).filter(function (e) { return e.deleted; }).sort(function (a, b) { return a.deletedAt < b.deletedAt ? 1 : -1; });
-      var html = list.length ? '<div class="card">' + list.map(function (e) {
-        return '<div class="row">' + Events.plate(e) + '<span style="flex:1"><b>' + esc(e.title) + '</b><small>Удалил(а) ' + esc(who(e.deletedBy)) + (e.deletedAt ? ' · ' + UI.longDate(new Date(e.deletedAt)) : '') + '</small></span>' +
-          '<button class="btn sm ghost" data-restore="' + e.id + '">Вернуть</button></div>';
-      }).join('') + '</div>' : UI.empty('trash', 'Корзина пуста', 'Удалённые мероприятия появятся здесь, их можно вернуть.');
+      var me = App.me(), now = Date.now();
+      if (!Bin.visible(me)) return el(back('more', 'Корзина') + UI.empty('trash', 'Нет доступа', 'Корзину видят руководство, руководители отделов и главы активов.'));
+      var list = binList(me);
+      var html = '<p class="hint" style="margin:12px 18px 0">Удалённое хранится ' + KEEP + ' дней, потом стирается насовсем.' + (Units.isTop(me) ? '' : ' Здесь — мероприятия и задачи твоего подразделения.') + '</p>' +
+        (list.length ? '<div class="card">' + list.map(function (it) {
+          var x = it.x, left = x.deletedAt ? Math.max(0, KEEP - Math.floor((now - new Date(x.deletedAt)) / 864e5)) : KEEP;
+          return '<div class="row"><svg class="i"><use href="#' + it.kind[2] + '"/></svg><span style="flex:1;min-width:0"><b>' + esc(x.title || 'Без названия') + '</b><small>' + it.kind[1] +
+            (x.deletedBy ? ' · удалил(а) ' + esc(who(x.deletedBy)) : '') + ' · ' + (left ? 'сотрётся через ' + left + ' ' + UI.plural(left, 'день', 'дня', 'дней') : 'сотрётся сегодня') + '</small></span>' +
+            '<button class="btn sm ghost" data-restore="' + it.kind[0] + '/' + x.id + '">Вернуть</button></div>';
+        }).join('') + '</div>' : UI.empty('trash', 'Корзина пуста', 'Удалённое появится здесь, его можно вернуть в течение ' + KEEP + ' дней.'));
       var s = el(back('more', 'Корзина') + '<div class="scroll">' + html + '</div>');
       s.addEventListener('click', function (e) {
         var b = e.target.closest('[data-restore]'); if (!b) return;
-        Events.trash(Store.get('events', b.dataset.restore), me, false);
-        UI.toast('Мероприятие возвращено'); App.show();
+        var p = b.dataset.restore.split('/'), x = Store.get(p[0], p[1]);
+        if (x) { Bin.restore(p[0], x); UI.toast('Возвращено'); }
+        App.show();
       });
       return s;
     }

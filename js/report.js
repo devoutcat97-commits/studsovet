@@ -44,6 +44,13 @@
     var now = new Date();
     return inMonth(month, unit).filter(function (e) { return kind === 'plan' || new Date(e.date) < now; });
   }
+  // Мероприятия старше двух месяцев на телефоне не лежат — догружаем выбранный месяц.
+  function ensure(month) {
+    if (!(window.Cloud && Cloud.fetch)) return Promise.resolve();
+    var from = new Date(month.y, month.m, 1), to = new Date(month.y, month.m + 1, 1);
+    if (to > new Date(Date.now() - 60 * 864e5)) return Promise.resolve();
+    return Cloud.fetch('events', 'm:' + key(month), function (db) { return db.collection('events').where('date', '>=', from.toISOString()).where('date', '<', to.toISOString()); }).catch(function () {});
+  }
   function dd(iso) { var d = new Date(iso); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear() + ' г.'; }
   function key(month) { return month.y + '-' + String(month.m + 1).padStart(2, '0'); }
   function subId(kind, month, unit) { return kind + '-' + key(month) + '-' + unit; }
@@ -128,6 +135,7 @@
       var kind = state.kind;
       if (!state.month[kind]) { var pm = new Date(now.getFullYear(), now.getMonth() - (kind === 'report' && now.getDate() < 25 ? 1 : 0), 1); state.month[kind] = { y: pm.getFullYear(), m: pm.getMonth() }; }
       var month = state.month[kind];
+      ensure(month);
       if (!us.some(function (u) { return u.id === state.unit; }) && !(top && state.unit === 'all')) state.unit = top ? 'all' : us[0].id;
       var unit = state.unit, opts = '';
       for (var k = kind === 'plan' ? -11 : 0; k < 13; k++) {
@@ -137,9 +145,9 @@
       var due = new Date(month.y, month.m + (kind === 'report' ? 1 : 0), DUE), name = kind === 'plan' ? 'план' : 'отчёт';
       var html = head + '<div class="scroll"><div class="segm vsw" role="group" aria-label="Документ">' + [['plan', 'План'], ['report', 'Отчёт']].map(function (c) {
         return '<button data-k="' + c[0] + '" aria-pressed="' + (c[0] === kind) + '">' + c[1] + '</button>'; }).join('') + '</div>' +
-        '<form class="form" onsubmit="return false"><label class="f">Месяц<select class="inp" id="rm">' + opts + '</select></label>' +
+        '<div class="form"><label class="f">Месяц<select class="inp" id="rm">' + opts + '</select></label>' +
         '<label class="f">Объединение<select class="inp" id="ru">' + (top ? '<option value="all"' + (unit === 'all' ? ' selected' : '') + '>Весь студсовет</option>' : '') +
-        us.map(function (u) { return '<option value="' + u.id + '"' + (u.id === unit ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select></label></form>';
+        us.map(function (u) { return '<option value="' + u.id + '"' + (u.id === unit ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select></label></div>';
       html += unit === 'all' ? allHtml() : unitHtml();
       s.innerHTML = html + '</div>';
 

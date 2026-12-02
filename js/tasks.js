@@ -39,6 +39,8 @@
   function canManageTask(me, t) { return Units.canManage(me, t.unitId) || ownsEvent(me, t.eventId); }
   function canEdit(me, t) { return t.assigneeUid === me.id || Units.canManage(me, t.unitId) || ownsEvent(me, t.eventId); }
   var justDone = null;
+  // Тому, кто поставил задачу, — пуш «выполнено» (если это не он сам).
+  function doneSignal(t, me) { if (t.createdBy && t.createdBy !== me.id && window.Push) Push.notify('done', t.id); }
   function bindChecks(root, me) {
     root.addEventListener('click', function (e) {
       var b = e.target.closest('[data-done]');
@@ -52,6 +54,7 @@
         justDone = st === 'done' ? t.id : null;
         setTimeout(function () { justDone = null; }, 800);
         Store.put('tasks', t); App.show();
+        if (st === 'done') doneSignal(t, me);
       }
       if (!done) return apply('todo');
       b.classList.add('done', 'pop'); b.innerHTML = '<svg class="i" style="width:16px;height:16px"><use href="#ok"/></svg>';
@@ -68,6 +71,8 @@
   App.screen('tasks', {
     render: function () {
       var me = App.me(), now = new Date();
+      // Закрытые больше полутора месяцев назад на телефоне не лежат — догружаем свои, когда смотрят «Готово».
+      if (filter === 'done' && window.Cloud && Cloud.fetch) Cloud.fetch('tasks', 'mydone', function (db) { return db.collection('tasks').where('assigneeUid', '==', me.id).where('status', '==', 'done'); }).catch(function () {});
       var list = pick(filter === 'done' ? 'mine' : filter, me);
       var g = UI.groupByDue(list, now);
       var count = function (f) { return pick(f, me).filter(function (t) { return t.status !== 'done'; }).length; };
@@ -105,6 +110,7 @@
     render: function (id) {
       var me = App.me(), now = new Date(), t = Store.get('tasks', id);
       if (!t || t.deleted) return el('<div class="bar"><button class="ib" data-go="tasks" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Задача</h1></div><div class="empty"><b>Задача не найдена</b>Возможно, её удалили.</div>');
+      if (window.Cloud && Cloud.need) Cloud.need('comments', 't:' + id, function (db) { return db.collection('comments').where('taskId', '==', id); });
       var ev = t.eventId && Store.get('events', t.eventId), u = Units.unit(t.unitId);
       var late = UI.isOverdue(t, now), d = new Date(t.deadline);
       var lateDays = -UI.daysBetween(now, d);
@@ -136,21 +142,24 @@
         if (t.status === b.dataset.st) return;
         t.status = b.dataset.st; t.doneAt = t.status === 'done' ? new Date().toISOString() : null;
         Store.put('tasks', t); App.show();
+        if (t.status === 'done') doneSignal(t, me);
       });
       var td = s.querySelector('#tdel');
       if (td) td.addEventListener('click', function () {
         UI.confirm('Удалить задачу «' + t.title + '»?', 'Удалить', true).then(function (ok) {
           if (!ok) return;
           t = Store.get('tasks', id) || t;
-          t.deleted = true; Store.put('tasks', t);
-          UI.toast('Задача удалена', 'Вернуть', function () { t = Store.get('tasks', id) || t; t.deleted = false; Store.put('tasks', t); App.show(); });
+          Bin.drop('tasks', t, me);
+          UI.toast('Задача в корзине', 'Вернуть', function () { Bin.restore('tasks', Store.get('tasks', id) || t); App.show(); });
           App.go(t.eventId ? 'event' : 'tasks', t.eventId || null);
         });
       });
       s.querySelector('.composer').addEventListener('submit', function (e) {
         e.preventDefault();
         var text = this.c.value.trim(); if (!text) return;
-        Store.put('comments', { taskId: t.id, uid: me.id, text: text, at: new Date().toISOString() }); App.show();
+        var c = Store.put('comments', { taskId: t.id, uid: me.id, text: text, at: new Date().toISOString() });
+        if (window.Push) Push.notify('comment', c.id);
+        App.show();
       });
       return s;
     }

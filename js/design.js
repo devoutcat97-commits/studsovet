@@ -82,6 +82,7 @@
           .concat(evs.filter(function (e) { return UI.daysBetween(now, new Date(e.date)) === 0; }).map(function (e) { return { d: new Date(e.date), e: e }; }))
           .sort(function (a, b) { return a.d - b.d; });
         var rest = late.filter(function (t) { return t !== focus; });
+        html += onboarding(me);
         html += '<div class="card"><h2>Сегодня</h2>' + (rest.length ? '<button class="lag lagb" data-go="tasks"><svg class="i"><use href="#alert"/></svg><span style="flex:1">Ещё ' + rest.length + ' ' + UI.plural(rest.length, 'просроченная', 'просроченные', 'просроченных') + '<small>' + esc(rest.map(function (t) { return t.title; }).join(', ')) + '</small></span><svg class="i"><use href="#next"/></svg></button>' : '') +
           (items.map(function (x) {
             var past = x.d < now;
@@ -102,6 +103,46 @@
       }
     };
   };
+
+  // ---------- Первые шаги: поставить на экран, включить пуши, фото. Пункт гаснет сам, когда сделан ----------
+  var ONB = 'ss:onb-off';
+  function installed() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+  function onboarding(me) {
+    try { if (localStorage.getItem(ONB)) return ''; } catch (e) { /* ok */ }
+    var cloud = window.Cloud && Cloud.enabled;
+    var steps = [
+      ['inst', 'Поставь приложение на экран «Домой»', 'Так оно открывается одним касанием и присылает уведомления', installed()],
+      ['push', 'Включи уведомления', 'Новые задачи, сроки и важные объявления', !cloud || (window.Push && Push.enabled())],
+      ['ava', 'Поставь фото', 'Чтобы тебя узнавали в задачах и комментариях', !!Store.get('avatars', me.id)]
+    ];
+    var left = steps.filter(function (x) { return !x[3]; }).length;
+    if (!left) return '';
+    return '<div class="card onb"><h2>С чего начать <span class="hint num">' + (steps.length - left) + ' из ' + steps.length + '</span>' +
+      '<button class="link" data-onb-off>Скрыть</button></h2>' + steps.map(function (x) {
+        return '<button class="row" data-onb="' + x[0] + '"' + (x[3] ? ' disabled' : '') + '><span class="check' + (x[3] ? ' done' : '') + '" aria-hidden="true">' + (x[3] ? '<svg class="i" style="width:16px;height:16px"><use href="#ok"/></svg>' : '') + '</span>' +
+          '<span style="flex:1;text-align:left"><b>' + x[1] + '</b><small>' + x[2] + '</small></span>' + (x[3] ? '' : '<svg class="i"><use href="#next"/></svg>') + '</button>';
+      }).join('') + '</div>';
+  }
+  function howToInstall() {
+    var ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var text = ios ? '1. Открой этот сайт в Safari.\n2. Нажми «Поделиться» (квадрат со стрелкой вверх).\n3. Выбери «На экран „Домой“» и нажми «Добавить».\n4. Дальше открывай приложение с иконки — только так на iPhone приходят уведомления.'
+      : '1. Открой этот сайт в Chrome.\n2. Нажми ⋮ в правом верхнем углу.\n3. Выбери «Добавить на главный экран» или «Установить приложение».\n4. Дальше открывай приложение с иконки.';
+    var d = document.createElement('dialog'); d.className = 'dlg';
+    d.innerHTML = '<p class="dt">Как поставить на экран</p><p style="white-space:pre-line;font-size:15px;line-height:1.5">' + text + '</p><div class="da"><button class="btn sm">Понятно</button></div>';
+    document.body.appendChild(d);
+    var close = function () { if (d.open) d.close(); d.remove(); };
+    d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('.btn')) close(); });
+    d.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+    d.showModal();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-onb]'), off = e.target.closest('[data-onb-off]');
+    if (off) { try { localStorage.setItem(ONB, '1'); } catch (er) { /* ok */ } App.show(); }
+    if (!b || b.disabled) return;
+    if (b.dataset.onb === 'inst') howToInstall();
+    if (b.dataset.onb === 'push') App.go('more');
+    if (b.dataset.onb === 'ava') App.go('profile');
+  });
 
   // ---------- 2. Режим собрания: слайды для проектора ----------
   var slide = 0, clock = null, meetWho = [];
@@ -371,7 +412,7 @@
         var s = def.render(a), now = new Date(), seg = s.querySelector('.segm.vsw');
         var ev = Store.list('events').filter(function (e) { return new Date(e.date) >= now; }).sort(function (x, y) { return new Date(x.date) - new Date(y.date); })[0];
         if (!ev || !seg || !s.querySelector('.group')) return s;
-        var p = evPct(ev.id), n = UI.daysBetween(now, new Date(ev.date)), d = new Date(ev.date), cover = Store.get('covers', ev.id);
+        var p = evPct(ev.id), n = UI.daysBetween(now, new Date(ev.date)), d = new Date(ev.date), cover = (window.Cloud && Cloud.need && Cloud.need('covers', ev.id, function (db) { return db.collection('covers').doc(ev.id); }), Store.get('covers', ev.id));
         seg.insertAdjacentHTML('afterend', '<button class="nextev" data-go="event" data-arg="' + ev.id + '" style="--u:' + Units.color(ev.unitId) + '">' +
           (cover ? '<img src="' + esc(cover.data) + '" alt="">' : '') +
           '<span class="nk">Ближайшее</span><b class="nt">' + esc(ev.title) + '</b>' +
@@ -517,7 +558,7 @@
       if (c.querySelector('.rdbar') || !(ack || okTag)) return;
       var ann = Store.get('announcements', c.dataset.ann);
       if (!ann) return;
-      var all = Store.list('members').filter(function (m) { return m.status === 'active' && m.id !== ann.authorUid; });
+      var all = News.audience(ann).filter(function (m) { return m.id !== ann.authorUid; });
       var rd = all.filter(function (m) { return Store.get('reads', ann.id + '_' + m.id); }).length;
       (ack || okTag).insertAdjacentHTML('afterend', '<span class="rdbar"><span class="progress"><i style="width:' + Math.round(rd / (all.length || 1) * 100) + '%"></i></span><small>Прочитали ' + rd + ' из ' + all.length + '</small></span>');
     });

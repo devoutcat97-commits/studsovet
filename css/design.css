@@ -352,3 +352,12 @@ body:has(.updbar) .composer{margin-bottom:76px}
 @media (max-width:359px){.row>span:has(>.btn){padding-left:0!important}.row>span>.btn.sm{flex:1;padding:0 8px}}
 /* Атрибут hidden должен прятать и те блоки, у которых задан свой display. */
 [hidden]{display:none!important}
+
+/* Плашки «Нет сети» и «Открыто внутри мессенджера» — вверху, поверх экрана. */
+.netbar,.inapp{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 8px);transform:translateX(-50%);z-index:80;width:min(520px,calc(100% - 24px));padding:10px 14px;border-radius:14px;background:var(--text);color:var(--bg);font-size:14px;line-height:1.35;box-shadow:var(--shadow)}
+.netbar.ok{background:var(--ok);color:#fff}
+.inapp{display:flex;align-items:center;gap:10px;background:var(--late);color:#fff}
+.inapp span{flex:1}.inapp .btn{width:auto;flex:none;background:#fff;color:var(--late)}.inapp .ib{color:inherit;width:40px;height:40px;flex:none}
+/* «С чего начать» */
+.onb h2{display:flex;align-items:center;gap:8px}.onb h2 .link{margin-left:auto;font-size:14px}
+.onb .row[disabled]{opacity:.55}.onb .check{pointer-events:none}

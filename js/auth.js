@@ -242,10 +242,26 @@
       });
       if (f.left) f.left.addEventListener('click', function () {
         var left = Store.list('tasks').filter(function (t) { return t.assigneeUid === m.id && t.status !== 'done'; }).length;
-        UI.confirm(m.name + ' больше не в составе? Доступ к приложению закроется.' + (left ? ' Останется невыполненных задач: ' + left + ' — передай их другим.' : ''), 'Закрыть доступ', true).then(function (ok) {
-          if (!ok) return;
-          m = Store.get('members', id) || m; m.status = 'left'; m.leftAt = new Date().toISOString(); Store.put('members', m); App.go('people');
+        var open = Store.list('tasks').filter(function (t) { return t.assigneeUid === m.id && t.status !== 'done'; });
+        var others = Store.list('members').filter(function (x) { return x.status === 'active' && x.id !== m.id; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+        var d = document.createElement('dialog'); d.className = 'dlg';
+        d.innerHTML = '<form method="dialog"><p class="dt">' + esc(m.name) + ' больше не в составе?</p><p class="hint">Доступ к приложению закроется.</p>' +
+          (open.length ? '<label class="f" style="margin-top:12px">Незакрытые задачи (' + open.length + ') передать<select class="inp" name="to"><option value="">Никому — передам потом</option>' +
+            others.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '</select></label>' : '') +
+          '<div class="da"><button class="btn ghost sm" value="">Отмена</button><button class="btn sm red" value="ok">Закрыть доступ</button></div></form>';
+        document.body.appendChild(d);
+        var close = function () { if (d.open) d.close(); d.remove(); };
+        d.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+        d.querySelector('form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          var ok = e.submitter && e.submitter.value === 'ok', to = d.querySelector('[name=to]') && d.querySelector('[name=to]').value;
+          close(); if (!ok) return;
+          if (to) open.forEach(function (t) { t = Store.get('tasks', t.id) || t; t.assigneeUid = to; Store.put('tasks', t); if (window.Push) Push.notify('task', t.id); });
+          m = Store.get('members', id) || m; m.status = 'left'; m.leftAt = new Date().toISOString(); Store.put('members', m);
+          UI.toast(to ? 'Доступ закрыт, задачи переданы: ' + open.length : 'Доступ закрыт');
+          App.go('people');
         });
+        d.showModal();
       });
       return s;
     }

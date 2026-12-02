@@ -438,3 +438,6 @@ body:has(.toast.show) .fab{transform:translateY(-72px)}
 .ystar svg.i{fill:currentColor;stroke:currentColor}
 @media (prefers-reduced-motion:no-preference){.enter .ystar{animation:ystar .9s .2s var(--ease) both}}
 @keyframes ystar{0%{transform:scale(.4) rotate(-40deg);opacity:0}100%{transform:none;opacity:1}}
+
+/* Без анимации маркер должен быть виден сразу, иначе он навсегда остаётся нулевой ширины. */
+@media (prefers-reduced-motion:reduce){mark.hl{background-size:100% 82%}}

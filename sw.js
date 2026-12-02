@@ -1,7 +1,7 @@
 /* Работа без интернета: свои файлы берём из кэша, а в фоне обновляем.
    Запросы к Firebase и Apps Script не кэшируем — у них своя логика. */
-var CACHE = 'ss-v57';
-var FILES = ['./', 'index.html', 'css/styles.css?v=31', 'css/design.css?v=11', 'js/cloud-config.js?v=4', 'js/store.js?v=3', 'js/units.js?v=5', 'js/ui.js?v=8', 'js/seed.js?v=2', 'js/fx.js?v=1', 'js/app.js?v=15', 'js/design.js?v=8', 'js/update.js?v=4', 'js/tasks.js?v=12', 'js/files.js?v=2', 'js/events.js?v=21', 'js/news.js?v=14', 'js/auth.js?v=11', 'js/plan.js?v=4', 'js/report.js?v=4', 'js/lead.js?v=1', 'js/extra.js?v=7', 'js/search.js?v=3', 'js/push.js?v=2', 'js/cloud.js?v=14', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/logo-128.png', 'icons/badge-96.png', 'assets/report-template.docx?v=2', 'assets/plan-template.docx?v=1'];
+var CACHE = 'ss-v59';
+var FILES = ['./', 'index.html', 'css/styles.css?v=32', 'css/design.css?v=12', 'js/cloud-config.js?v=4', 'js/store.js?v=3', 'js/units.js?v=5', 'js/ui.js?v=8', 'js/seed.js?v=2', 'js/fx.js?v=1', 'js/app.js?v=17', 'js/design.js?v=9', 'js/update.js?v=6', 'js/tasks.js?v=13', 'js/files.js?v=2', 'js/events.js?v=22', 'js/news.js?v=15', 'js/auth.js?v=12', 'js/plan.js?v=6', 'js/report.js?v=6', 'js/lead.js?v=2', 'js/extra.js?v=8', 'js/search.js?v=3', 'js/push.js?v=3', 'js/cloud.js?v=16', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/logo-128.png', 'icons/badge-96.png', 'assets/report-template.docx?v=2', 'assets/plan-template.docx?v=1'];
 
 // Библиотеки Firebase: версия зашита в адрес, поэтому храним отдельно и не перекачиваем при каждом обновлении.
 var SDK = 'ss-sdk-10.14.1';

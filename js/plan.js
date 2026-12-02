@@ -99,9 +99,11 @@
     var cols = Math.max.apply(null, rows.map(function (r) { return r.length; }));
     var best = { date: -1, title: -1 }, dScore = 0, tScore = 0;
     for (var j = 0; j < cols; j++) {
-      var d = 0, len = 0;
-      rows.forEach(function (r) { var c = r[j] || ''; if (parseDate(c, 2026).date) d++; len += c.length; });
+      var d = 0, len = 0, u = 0;
+      rows.forEach(function (r) { var c = r[j] || ''; if (parseDate(c, 2026).date) d++; len += c.length; if (/актив|отдел|совет/i.test(c)) u++; });
       if (d > dScore) { dScore = d; best.date = j; }
+      // Колонка, где почти везде «Актив …», «… отдел», — это подразделение, а не название.
+      if (u * 2 > rows.length) { if (best.unit == null) best.unit = j; continue; }
       if (j !== best.date && len > tScore) { tScore = len; best.title = j; }
     }
     return dScore ? { row: -1, map: best, guessed: true } : null;
@@ -128,8 +130,8 @@
     if (m) { var y = +m[3]; if (y < 100) y += 2000; return { date: new Date(y, +m[2] - 1, +m[1], 12), sure: true }; }
     m = /(\d{1,2})\s*[.\/]\s*(\d{1,2})(?![\d.\/])/.exec(s);
     if (m && +m[2] <= 12) return { date: new Date(yearFor(+m[2] - 1, y0), +m[2] - 1, +m[1], 12), sure: true };
-    m = /(\d{1,2})(?:\s*[-–]\s*\d{1,2})?\s+(январ|феврал|март|апрел|ма[йяе]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*\s*(\d{4})?/.exec(s);
-    if (m) { var mi = monthIdx(m[2]); return { date: new Date(m[3] ? +m[3] : yearFor(mi, y0), mi, +m[1], 12), sure: true }; }
+    m = /(\d{1,2})((?:\s*(?:[-–,]|и|по)\s*\d{1,2})*)\s+(январ|феврал|март|апрел|ма[йяе]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*\s*(\d{4})?/.exec(s);
+    if (m) { var mi = monthIdx(m[3]); return { date: new Date(m[4] ? +m[4] : yearFor(mi, y0), mi, +m[1], 12), sure: true, note: /,|и/.test(m[2]) ? 'несколько дат — добавлена первая, остальные добавь отдельно' : '' }; }
     m = MONTH_RE.exec(s);
     if (m) { var mo = monthIdx(m[1]), yy = /(20\d\d)/.exec(s); return { date: new Date(yy ? +yy[1] : yearFor(mo, y0), mo, 1, 12), sure: false, note: 'точная дата не указана' }; }
     if (groupMonth != null) return { date: new Date(yearFor(groupMonth, y0), groupMonth, 1, 12), sure: false, note: 'дата по разделу месяца' };
@@ -190,7 +192,7 @@
       var ownerText = map.owner != null ? clean(r[map.owner]) : '';
       var owner = ownerFrom(ownerText);
       // Месяца мало: без точной даты мероприятие не добавляем, иначе оно «состоялось» бы 1-го числа.
-      var hint = d.sure ? '' : d.date ? 'нет точной даты — укажи день' : d.note;
+      var hint = d.sure ? d.note || '' : d.date ? 'нет точной даты — укажи день' : d.note;
       var dup = d.sure && Store.list('events').some(function (e) { return norm(e.title) === norm(title) && near(e.date, d.date); });
       var twice = d.sure && out.some(function (o) { return o.date && norm(o.title) === norm(title) && near(o.date, d.date); });
       out.push({ title: title, date: d.sure ? d.date : null, sure: d.sure, note: dup ? 'уже есть в приложении' : twice ? 'повтор в этом файле' : hint, dup: dup || twice,
@@ -216,7 +218,7 @@
       if (last && last.by !== me.id) last = null;
       var people = Store.list('members').filter(function (m) { return m.status === 'active'; });
       var list = last ? last.items.map(function (it, i) {
-        return '<div class="row imp' + (it.sure && !it.dup ? '' : ' warn') + '">' +
+        return '<div class="row imp' + (it.sure && !it.dup && !it.note ? '' : ' warn') + '">' +
           '<input type="checkbox" class="cb" data-i="' + i + '"' + (it.on ? ' checked' : '') + ' aria-label="Добавить «' + esc(it.title) + '»">' +
           '<span style="flex:1;min-width:0"><b>' + esc(it.title) + '</b>' +
           '<span class="impf"><input class="inp" type="date" data-f="date" data-i="' + i + '" value="' + iso(it.date) + '" aria-label="Дата">' +
@@ -245,7 +247,11 @@
             it.unitId = own[0].id;
           });
           App.show();
-        }).catch(function (e) { s.querySelector('#pmsg').textContent = e.message; s.querySelector('#pmsg').classList.add('late'); });
+        }).catch(function (e) {
+          // Список от прошлого файла убираем, чтобы его не добавили по ошибке.
+          if (last) { last = null; App.show(); }
+          var m = s.isConnected ? s : document; m.querySelector('#pmsg').textContent = e.message; m.querySelector('#pmsg').classList.add('late');
+        });
       });
       s.addEventListener('change', function (e) {
         var t = e.target, i = t.dataset.i; if (i == null || !last) return;
@@ -330,7 +336,18 @@
       ['word/document.xml', head + '<w:document xmlns:w="' + W + '"><w:body>' + body + '</w:body></w:document>']
     ]) };
   }
+  // iPhone и iPad: скачивание из приложения на экране «Домой» ненадёжно, отдаём файл через «Поделиться» (Файлы, Word, Telegram).
+  var IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function save(blob, name) {
+    var file = IOS && window.File && new File([blob], name, { type: blob.type });
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      var share = function () { return navigator.share({ files: [file] }); };
+      return share().catch(function (e) {
+        if (e.name === 'AbortError') return;
+        // Документ собирался дольше, чем iOS ждёт после нажатия: просим нажать ещё раз.
+        UI.dialog({ text: 'Файл «' + name + '» готов', ok: 'Сохранить файл', cancel: 'Закрыть' }).then(function (ok) { if (ok) share().catch(function () {}); });
+      });
+    }
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
@@ -355,7 +372,12 @@
     d.addEventListener('click', function (e) {
       var b = e.target.closest('[data-a]'); if (!b) { if (e.target === d) close(); return; }
       var f = d.querySelector('form'), u = f.u.value, yy = +f.y.value; close();
-      if (b.dataset.a === '1') savePlan(yy, u);
+      if (b.dataset.a !== '1') return;
+      // Прошедшая часть года на телефоне не лежит — сначала догружаем весь учебный год.
+      if (!(window.Cloud && Cloud.fetch)) return savePlan(yy, u);
+      UI.toast('Собираем план…');
+      Cloud.fetch('events', 'y:' + yy, function (db) { return db.collection('events').where('date', '>=', new Date(yy, 8, 1).toISOString()).where('date', '<', new Date(yy + 1, 8, 1).toISOString()); })
+        .then(function () { savePlan(yy, u); }, function () { UI.toast('Нет связи — план собран из того, что есть на телефоне.'); savePlan(yy, u); });
     });
     d.showModal();
   }

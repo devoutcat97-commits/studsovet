@@ -8,11 +8,14 @@
     return '<div class="bar"><button class="ib" data-go="' + to + '" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>' + title + '</h1></div>';
   }
   function active() { return Store.list('members').filter(function (m) { return m.status === 'active'; }); }
-  function sorted() { return Store.list('announcements').sort(function (a, b) { return new Date(b.at) - new Date(a.at); }); }
+  // Кому объявление: всем (unitId пуст) или одному отделу/активу. Автор и руководство видят все.
+  function audience(a) { return active().filter(function (m) { return !a.unitId || (m.positions || []).some(function (p) { return p.unitId === a.unitId; }); }); }
+  function visible(a, me) { return !a.unitId || a.authorUid === me.id || Units.canAnnounce(me) || audience(a).some(function (m) { return m.id === me.id; }); }
+  function sorted(me) { me = me || App.me(); return Store.list('announcements').filter(function (a) { return visible(a, me); }).sort(function (a, b) { return new Date(b.at) - new Date(a.at); }); }
   // Непрочитанные важные — то, что требует отметки «ознакомлен».
   // Отметки «ознакомлен» лежат отдельно: документ <объявление>_<uid>.
   function hasRead(a, uid) { return !!Store.get('reads', a.id + '_' + uid); }
-  function unread(me) { return sorted().filter(function (a) { return a.important && a.authorUid !== me.id && !hasRead(a, me.id); }); }
+  function unread(me) { return sorted(me).filter(function (a) { return a.important && a.authorUid !== me.id && !hasRead(a, me.id); }); }
   function ago(iso, now) {
     var n = UI.daysBetween(new Date(iso), now), d = new Date(iso);
     var t = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -20,7 +23,7 @@
   }
   // Сколько из адресатов (все активные, кроме автора) отметили «ознакомлен».
   function readStats(a) {
-    var all = active().filter(function (m) { return m.id !== a.authorUid; });
+    var all = audience(a).filter(function (m) { return m.id !== a.authorUid; });
     var not = all.filter(function (m) { return !hasRead(a, m.id); });
     return { total: all.length, read: all.length - not.length, not: not };
   }
@@ -35,10 +38,11 @@
     return '<div class="card" data-ann="' + a.id + '">' + (a.important ? '<span class="tag gold"><svg class="i"><use href="#star"/></svg>Важно</span>' : '') +
       '<h2' + (a.important ? ' style="margin-top:8px"' : '') + '>' + (a.important ? '<mark class="hl">' + esc(a.title) + '</mark>' : esc(a.title)) + '</h2>' +
       '<p style="font-size:15px;color:var(--text-2);white-space:pre-line">' + esc(a.text) + '</p>' +
-      '<p style="font-size:13px;color:var(--text-2);margin:10px 0">' + esc(author(a)) + ' · ' + ago(a.at, now) + '</p>' +
+      '<p style="font-size:13px;color:var(--text-2);margin:10px 0">' + esc(author(a)) + ' · ' + ago(a.at, now) + (a.unitId && Units.unit(a.unitId) ? ' · для: ' + esc(Units.unit(a.unitId).name) : '') + (a.editedAt ? ' · изменено' : '') + '</p>' +
       (a.important ? (read ? '<span class="tag ok"><svg class="i"><use href="#ok"/></svg>Ты ознакомлен(а)</span>'
         : '<button class="btn sm" data-ack="' + a.id + '">Ознакомлен(а)</button>') : '') +
       (a.important && mineToSee ? '<button class="link" data-go="reads" data-arg="' + a.id + '" style="margin-left:12px">Прочитали ' + st.read + ' из ' + st.total + '</button>' : '') +
+      (a.authorUid === me.id || Units.canAnnounce(me) ? '<button class="link" data-go="newnews" data-arg="' + a.id + '" style="margin-left:12px">Изменить</button>' : '') +
       (a.authorUid === me.id || Units.canAnnounce(me) ? '<button class="link danger" data-delann="' + a.id + '" style="margin-left:12px">Удалить</button>' : '') +
       '</div>';
   }
@@ -49,8 +53,8 @@
         var an = Store.get('announcements', d.dataset.delann);
         UI.confirm('Удалить объявление «' + an.title + '»?', 'Удалить', true).then(function (ok) {
           if (!ok) return;
-          an.deleted = true; Store.put('announcements', an); App.show();
-          UI.toast('Объявление удалено', 'Вернуть', function () { an.deleted = false; Store.put('announcements', an); App.show(); });
+          Bin.drop('announcements', an, me); App.show();
+          UI.toast('Объявление в корзине', 'Вернуть', function () { Bin.restore('announcements', Store.get('announcements', an.id) || an); App.show(); });
         });
         return;
       }
@@ -62,7 +66,7 @@
 
   App.screen('news', {
     render: function () {
-      var me = App.me(), now = new Date(), list = sorted();
+      var me = App.me(), now = new Date(), list = sorted(me);
       var s = el('<div class="bar"><h1>Объявления</h1>' + (Units.canAnnounce(me) ? '<button class="ib" data-go="newnews" aria-label="Новое объявление"><svg class="i"><use href="#plus"/></svg></button>' : '') + '</div>' +
         '<div class="scroll">' + (list.map(function (a) { return card(a, me, now); }).join('') ||
         UI.empty('mega', 'Объявлений нет', 'Здесь появятся новости от руководства.')) + '</div>');
@@ -88,20 +92,31 @@
 
   App.screen('newnews', {
     tab: 'news',
-    render: function () {
-      var me = App.me();
-      if (!Units.canAnnounce(me)) return el(back('news', 'Новое объявление') + '<div class="empty"><b>Нет прав</b>Объявления публикуют председатель, заместитель и секретарь.</div>');
-      var s = el(back('news', 'Новое объявление') + '<div class="scroll"><form class="form" novalidate>' +
-        '<label class="f">Заголовок<input class="inp" name="title" maxlength="120" required></label>' +
-        '<label class="f">Текст<textarea class="inp" name="text" rows="6" maxlength="4000" required></textarea></label>' +
-        '<label class="consent"><input type="checkbox" name="imp"> Важное: попросить всех отметить «Ознакомлен(а)»</label>' +
-        '<p class="hint late" id="err" hidden></p><button class="btn">Опубликовать</button></form></div>');
+    render: function (id) {
+      var me = App.me(), old = id && Store.get('announcements', id);
+      var title = old ? 'Изменить объявление' : 'Новое объявление';
+      if (!Units.canAnnounce(me) && !(old && old.authorUid === me.id)) return el(back('news', title) + '<div class="empty"><b>Нет прав</b>Объявления публикуют председатель, заместитель и секретарь.</div>');
+      var opt = function (v, t) { return '<option value="' + v + '"' + ((old && old.unitId || '') === v ? ' selected' : '') + '>' + esc(t) + '</option>'; };
+      var s = el(back('news', title) + '<div class="scroll"><form class="form" novalidate>' +
+        '<label class="f">Заголовок<input class="inp" name="title" maxlength="120" required value="' + esc(old ? old.title : '') + '"></label>' +
+        '<label class="f">Текст<textarea class="inp" name="text" rows="6" maxlength="4000" required>' + esc(old ? old.text : '') + '</textarea></label>' +
+        '<label class="f">Кому<select class="inp" name="to">' + opt('', 'Всем') + Units.all.filter(function (u) { return u.id !== 'lead'; }).map(function (u) { return opt(u.id, u.name); }).join('') + '</select></label>' +
+        '<label class="consent"><input type="checkbox" name="imp"' + (old && old.important ? ' checked' : '') + '> Важное: попросить отметить «Ознакомлен(а)»</label>' +
+        (old ? '<p class="hint">Отметки «ознакомлен» сохранятся. Уведомление повторно не придёт.</p>' : '') +
+        '<p class="hint late" id="err" hidden></p><button class="btn">' + (old ? 'Сохранить' : 'Опубликовать') + '</button></form></div>');
       var f = s.querySelector('form');
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         if (!f.title.value.trim() || !f.text.value.trim()) { var err = s.querySelector('#err'); err.hidden = false; err.textContent = 'Нужны заголовок и текст.'; return; }
-        var na = Store.put('announcements', { title: f.title.value.trim(), text: f.text.value.trim(), important: f.imp.checked, authorUid: me.id, at: new Date().toISOString() });
-        if (na.important && window.Push) Push.notify('announcement', na.id);
+        var rec = { title: f.title.value.trim(), text: f.text.value.trim(), important: f.imp.checked, unitId: f.to.value || null };
+        if (old) {
+          var cur = Store.get('announcements', id) || old;
+          Store.put('announcements', Object.assign(cur, rec, { editedAt: new Date().toISOString() }));
+          UI.toast('Объявление изменено');
+        } else {
+          var na = Store.put('announcements', Object.assign(rec, { authorUid: me.id, at: new Date().toISOString() }));
+          if (na.important && window.Push) Push.notify('announcement', na.id);
+        }
         App.go('news');
       });
       return s;
@@ -183,5 +198,5 @@
     }
   });
 
-  window.News = { unread: unread };
+  window.News = { unread: unread, audience: audience };
 })();

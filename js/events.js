@@ -21,6 +21,7 @@
   ];
 
   function templates() { return BUILTIN.concat(Store.list('templates')); }
+  function tplById(id) { return templates().filter(function (t) { return t.id === id; })[0] || null; }
 
   // Пункты шаблона → задачи с конкретными сроками (в 18:00 дня срока).
   function fromTemplate(tpl, eventIso) {
@@ -165,6 +166,10 @@
       if (!ev) return el(back('events', 'Мероприятие') + '<div class="empty"><b>Мероприятие не найдено</b>Возможно, его удалили.</div>');
       var d = new Date(ev.date), u = Units.unit(ev.unitId), owner = Store.get('members', ev.ownerUid);
       var ts = eventTasks(id).sort(function (a, b) { return new Date(a.deadline) - new Date(b.deadline); });
+      if (window.Cloud && Cloud.need) {
+        Cloud.need('covers', id, function (db) { return db.collection('covers').doc(id); });
+        Cloud.need('files', 'e:' + id, function (db) { return db.collection('files').where('eventId', '==', id); });
+      }
       var pr = progress(id), can = canEditEvent(me, ev) && !ev.deleted, cover = Store.get('covers', id);
       var files = Store.list('files').filter(function (f) { return f.eventId === id; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; });
       var s = el(back('events', 'Мероприятие') + '<div class="scroll">' +
@@ -195,6 +200,8 @@
         (ev.deleted ? '<div class="card"><p class="hint late">Мероприятие в корзине.</p></div>' : '') +
         (!ev.deleted && (ev.ownerUid === me.id || Units.isTop(me)) ? '<div class="card"><button class="row danger" id="evdel"><svg class="i"><use href="#trash"/></svg><span><b>Удалить мероприятие</b><small>Попадёт в корзину вместе с задачами, руководство сможет вернуть</small></span></button></div>' : '') +
         (can && !ev.deleted ? '<div class="card"><button class="row" data-go="editevent" data-arg="' + ev.id + '"><svg class="i"><use href="#settings"/></svg><span style="flex:1"><b>Изменить мероприятие</b><small>Название, дата, место, ответственный</small></span><svg class="i"><use href="#next"/></svg></button></div>' : '') +
+        (can && !ts.length && ev.templateId && tplById(ev.templateId) ? '<div class="card"><button class="row" id="mktasks"><svg class="i"><use href="#layers"/></svg><span style="flex:1"><b>Создать задачи по шаблону</b><small>«' + esc(tplById(ev.templateId).title) + '» — со сроками от даты встречи</small></span></button></div>' : '') +
+        (can && series(ev).length ? '<div class="card"><button class="row danger" id="serdel"><svg class="i"><use href="#trash"/></svg><span><b>Удалить все следующие встречи</b><small>Ещё ' + series(ev).length + ' в серии</small></span></button></div>' : '') +
         (can && ts.length ? '<div class="card"><button class="row" id="savetpl" style="padding:4px 0"><svg class="i"><use href="#layers"/></svg><span><b>Сохранить как шаблон</b><small>Чек-лист со сроками «за N дней»</small></span></button></div>' : '') +
         '</div>');
       Tasks.bindChecks(s, me);
@@ -231,6 +238,22 @@
           App.go('events');
         });
       });
+      var mk = s.querySelector('#mktasks');
+      if (mk) mk.addEventListener('click', function () {
+        fromTemplate(tplById(ev.templateId), ev.date).forEach(function (t) {
+          Store.put('tasks', { title: t.title, deadline: t.deadline, assigneeUid: ev.ownerUid || me.id, unitId: ev.unitId, eventId: ev.id, status: 'todo', createdBy: me.id });
+        });
+        UI.toast('Задачи созданы'); App.show();
+      });
+      var sd = s.querySelector('#serdel');
+      if (sd) sd.addEventListener('click', function () {
+        var rest = series(ev);
+        UI.confirm('Удалить ещё ' + rest.length + ' ' + UI.plural(rest.length, 'встречу', 'встречи', 'встреч') + ' после этой? Они попадут в корзину.', 'Удалить', true).then(function (ok) {
+          if (!ok) return;
+          rest.forEach(function (e) { trash(e, me, true); });
+          UI.toast('Следующие встречи в корзине'); App.show();
+        });
+      });
       var st = s.querySelector('#savetpl');
       if (st) st.addEventListener('click', function () {
         UI.ask('Название шаблона', ev.title).then(function (name) {
@@ -264,6 +287,7 @@
           '<label class="f">Ответственный<select class="inp" name="owner">' + (gone ? opt(ev.ownerUid || '', (owner ? owner.name : '—') + ' (не в составе)', true) : '') +
           people.map(function (m) { return opt(m.id, m.name, m.id === ev.ownerUid); }).join('') + '</select></label>' : '') +
         '<label class="f">Описание <span class="hint">необязательно</span><textarea class="inp" name="idea" rows="4" maxlength="1000">' + esc(ev.idea || '') + '</textarea></label>' +
+        (series(ev).length ? '<label class="consent"><input type="checkbox" name="all"> Применить к следующим встречам серии (' + series(ev).length + '): название, место, время и сдвиг дня</label>' : '') +
         '<p class="hint late" id="err" hidden></p><button class="btn">Сохранить</button></form></div>');
       var f = s.querySelector('form'), box = s.querySelector('#shiftl');
       var orig = { title: ev.title, place: ev.place || '', idea: ev.idea || '', unit: ev.unitId, owner: boss ? f.owner.value : '', date: ev.date };
@@ -294,8 +318,12 @@
         if (f.idea.value.trim() !== orig.idea) cur.idea = f.idea.value.trim();
         if (f.date.value !== was) cur.date = new Date(f.date.value).toISOString();
         if (boss) { cur.unitId = unit; if (f.owner.value !== orig.owner) { cur.ownerUid = f.owner.value; cur.responsible = ''; } }
+        // Саму встречу не берём: она уже сдвинута выше и попала бы в «следующие» второй раз.
+        var nextOnes = f.all && f.all.checked ? series(Object.assign({}, cur, { date: orig.date })).filter(function (e) { return e.id !== cur.id; }) : [], shift = new Date(cur.date) - new Date(orig.date);
         Store.put('events', cur);
-        UI.toast(move ? 'Сохранено, перенесено задач: ' + todo.length : 'Мероприятие сохранено');
+        nextOnes.forEach(function (e) { e.title = cur.title; e.place = cur.place; e.date = new Date(new Date(e.date).getTime() + shift).toISOString(); Store.put('events', e); });
+        if (nextOnes.length) UI.toast('Изменено встреч: ' + (nextOnes.length + 1));
+        else UI.toast(move ? 'Сохранено, перенесено задач: ' + todo.length : 'Мероприятие сохранено');
         App.go('event', ev.id);
       });
       return s;
@@ -328,6 +356,22 @@
     Store.put('events', ev);
   }
 
+  // Конец учебного года — 30 июня.
+  function yearEnd() { var n = new Date(), y = n.getMonth() >= 7 ? n.getFullYear() + 1 : n.getFullYear(); return y + '-06-30'; }
+  // Даты следующих встреч (без первой), не больше 60.
+  function repeatDates(first, rep, until) {
+    var out = [], end = until ? new Date(until + 'T23:59') : new Date(yearEnd() + 'T23:59');
+    for (var i = 1; i <= 60; i++) {
+      var d = new Date(first);
+      if (rep === 'm') { d.setMonth(first.getMonth() + i); if (d.getDate() !== first.getDate()) d.setDate(0); } // 31-е → последнее число месяца
+      else d.setDate(first.getDate() + i * +rep);
+      if (d > end) break;
+      out.push(d);
+    }
+    return out;
+  }
+  function series(ev) { return ev.seriesId ? Store.list('events').filter(function (e) { return e.seriesId === ev.seriesId && new Date(e.date) > new Date(ev.date); }) : []; }
+
   function localInput(date) { return new Date(date - date.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); }
 
   App.screen('fromtpl', {
@@ -345,6 +389,8 @@
         '<label class="f">Название<input class="inp" name="title" maxlength="120" required></label>' +
         '<label class="f">Дата и время<input class="inp" type="datetime-local" name="date" required value="' + localInput(def) + '"></label>' +
         '<label class="f">Место<input class="inp" name="place" maxlength="80"></label>' +
+        '<label class="f">Повторять<select class="inp" name="rep"><option value="">Не повторять</option><option value="7">Каждую неделю</option><option value="14">Каждые 2 недели</option><option value="m">Каждый месяц</option></select></label>' +
+        '<label class="f" id="repto" hidden>До какого числа<input class="inp" type="date" name="until" value="' + yearEnd() + '"></label>' +
         '<label class="f">Подразделение<select class="inp" name="unit">' + units.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + '</option>'; }).join('') + '</select></label>' +
         '<div class="card" style="margin:0" id="preview"></div><p class="hint late" id="err" hidden></p>' +
         '<button class="btn">Создать мероприятие</button></form></div>');
@@ -399,8 +445,8 @@
         }
         if (e.target.closest('#tpldel')) UI.confirm('Удалить шаблон «' + chosen.title + '»? Уже созданные мероприятия не изменятся.', 'Удалить', true).then(function (ok) {
           if (!ok) return;
-          var t = Store.get('templates', chosen.id); t.deleted = true; Store.put('templates', t);
-          UI.toast('Шаблон удалён'); App.show();
+          Bin.drop('templates', Store.get('templates', chosen.id), me);
+          UI.toast('Шаблон в корзине'); App.show();
         });
       });
       s.querySelector('.tpl').addEventListener('click', function (e) {
@@ -413,6 +459,7 @@
         load(); preview();
       });
       f.date.addEventListener('change', preview);
+      f.rep.addEventListener('change', function () { s.querySelector('#repto').hidden = !f.rep.value; });
       f.title.value = chosen ? chosen.title : '';
       load(); preview();
       f.addEventListener('submit', function (e) {
@@ -422,6 +469,11 @@
         if (!Units.canManage(me, f.unit.value)) { err.hidden = false; err.textContent = 'Нет прав в этом подразделении.'; return; }
         var iso = new Date(f.date.value).toISOString();
         var ev = Store.put('events', { title: f.title.value.trim(), date: iso, place: f.place.value.trim(), unitId: f.unit.value, ownerUid: me.id, templateId: chosen ? chosen.id : null });
+        // Повтор: следующие встречи — отдельные мероприятия серии; чек-лист у них создаётся кнопкой, когда подойдёт время.
+        var more = f.rep.value ? repeatDates(new Date(f.date.value), f.rep.value, f.until.value) : [];
+        if (more.length) { ev.seriesId = ev.id; Store.put('events', ev); }
+        more.forEach(function (d) { Store.put('events', { title: ev.title, date: d.toISOString(), place: ev.place, unitId: ev.unitId, ownerUid: me.id, templateId: ev.templateId, seriesId: ev.id }); });
+        if (more.length) UI.toast('Создано встреч: ' + (more.length + 1));
         var evd = new Date(f.date.value);
         items.forEach(function (it) {
           if (!it.title.trim()) return;
@@ -458,6 +510,7 @@
       p.eventId = ev.id;
     }
     Store.put('proposals', p);
+    if (window.Push) Push.notify('decision', p.id);
     return ev;
   }
   function bindDecisions(root, me) {

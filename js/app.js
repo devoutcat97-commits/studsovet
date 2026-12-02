@@ -164,12 +164,14 @@
         '<span style="flex:1;text-align:left"><b>' + UI.esc(m.name) + '</b><small>' + UI.esc(Units.title(m)) + '</small></span><svg class="i"><use href="#next"/></svg></button><div class="card">' +
         (Units.canApprovePeople(m) ? '<button class="row" data-go="people"><svg class="i"><use href="#users"/></svg><span style="flex:1"><b>Люди и заявки</b></span>' +
           (Store.list('requests').length ? '<span class="tag info">' + Store.list('requests').length + ' нов.</span>' : '<svg class="i"><use href="#next"/></svg>') + '</button>' : '') +
+        '<button class="row" data-go="team"><svg class="i"><use href="#users"/></svg><span style="flex:1"><b>Состав</b><small>Руководство, отделы и активы</small></span><svg class="i"><use href="#next"/></svg></button>' +
         (window.Push ? '<div class="row"><svg class="i"><use href="#mega"/></svg><span style="flex:1"><b>Уведомления</b><small id="pushst">' + UI.esc(Push.status()) + '</small></span>' +
           '<button class="toggle" role="switch" id="pushsw" aria-label="Уведомления" aria-checked="' + Push.enabled() + '"></button></div>' +
+          (Push.enabled() ? '<button class="row link" id="pushkinds"><svg class="i"><use href="#settings"/></svg>Какие уведомления присылать</button>' : '') +
           (Push.enabled() ? '<button class="row link" id="pushtest"><svg class="i"><use href="#send"/></svg>Прислать пробное уведомление</button>' : '') : '') +
         (Units.seesBrief(m) ? '<button class="row" data-go="leads"><svg class="i"><use href="#flag"/></svg><span style="flex:1"><b>Руководителям</b><small>Задачи и информация от руководства</small></span>' +
           (window.Leads && Leads.unread(m).length ? '<span class="tag info">' + Leads.unread(m).length + ' нов.</span>' : '<svg class="i"><use href="#next"/></svg>') + '</button>' : '') +
-        (Units.isTop(m) ? '<button class="row" data-go="trash"><svg class="i"><use href="#trash"/></svg><span style="flex:1"><b>Корзина</b><small>Удалённые мероприятия</small></span><svg class="i"><use href="#next"/></svg></button>' : '') +
+        (window.Bin && Bin.visible(m) ? '<button class="row" data-go="trash"><svg class="i"><use href="#trash"/></svg><span style="flex:1"><b>Корзина</b><small>Удалённое хранится 2 недели</small></span><svg class="i"><use href="#next"/></svg></button>' : '') +
         (m.isAdmin ? '<button class="row" data-go="bugs"><svg class="i"><use href="#bug"/></svg><span style="flex:1"><b>Отчёты об ошибках</b></span>' +
           (Store.list('bugs').filter(function (b) { return b.status !== 'done'; }).length ? '<span class="tag late">' + Store.list('bugs').filter(function (b) { return b.status !== 'done'; }).length + '</span>' : '<svg class="i"><use href="#next"/></svg>') + '</button>' : '') +
         '<button class="row" data-go="projector"><svg class="i"><use href="#screen"/></svg><span style="flex:1"><b>Режим проектора</b><small>Сводка крупно на весь экран для собраний</small></span><svg class="i"><use href="#next"/></svg></button>' +
@@ -191,6 +193,8 @@
         (on ? Push.enable() : Push.disable()).then(function () { st.textContent = Push.status(); btn.setAttribute('aria-checked', Push.enabled()); })
           .catch(function (e) { st.textContent = e.message; st.classList.add('late'); }).then(function () { btn.disabled = false; });
       });
+      var pk = el.querySelector('#pushkinds');
+      if (pk) pk.addEventListener('click', function () { Push.prefs(); });
       var pt = el.querySelector('#pushtest');
       if (pt) pt.addEventListener('click', function () {
         pt.disabled = true; UI.toast('Отправляем… Уведомление придёт через несколько секунд.');
@@ -211,7 +215,8 @@
   });
 
   // Пришли свежие данные из облака — перерисовать, но не мешать, пока человек печатает.
-  var redraw = null;
+  var redraw = null, later = false;
+  view.addEventListener('focusout', function () { if (later) { later = false; setTimeout(function () { var a = document.activeElement; if (!(a && view.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) && !view.querySelector('form')) show(); else later = true; }, 200); } });
   Store.onChange(function () {
     clearTimeout(redraw);
     redraw = setTimeout(function () {
@@ -219,6 +224,9 @@
       if (document.querySelector('dialog[open]')) return;
       if (view.querySelector('form.composer, form.decf')) return refresh();
       if (view.querySelector('form')) return;
+      // Пока человек печатает в поле, не перерисовываем: обновим, когда он выйдет из поля.
+      var a = document.activeElement;
+      if (a && view.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) { later = true; return; }
       show();
     }, 150);
   });
@@ -264,6 +272,23 @@
       } else reset();
     });
     function reset() { ptr.classList.remove('spin', 'ready'); ptr.style.transform = ''; ptr.style.opacity = 0; }
+  })();
+
+  // Ссылка из чата открылась во встроенном браузере Telegram/ВК/Instagram: там не работают вход через Google,
+  // установка на экран и уведомления. Подсказываем открыть в обычном браузере.
+  (function inApp() {
+    var ua = navigator.userAgent;
+    if (!/Telegram|VKClient|VKAndroidApp|Instagram|FBAN|FBAV|; wv\)/i.test(ua)) return;
+    document.addEventListener('DOMContentLoaded', function () {
+      var b = document.createElement('div'), android = /Android/i.test(ua);
+      b.className = 'inapp'; b.setAttribute('role', 'note');
+      b.innerHTML = '<span>Ты открыл(а) приложение внутри мессенджера. Здесь не работают вход через Google, установка и уведомления. ' +
+        (android ? 'Открой в Chrome.' : 'Нажми ⋯ или ↗ и выбери «Открыть в Safari».') + '</span>' +
+        (android ? '<a class="btn sm" href="intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end">Открыть</a>' : '') +
+        '<button class="ib" aria-label="Скрыть"><svg class="i"><use href="#close"/></svg></button>';
+      b.querySelector('.ib').addEventListener('click', function () { b.remove(); });
+      document.body.appendChild(b);
+    });
   })();
 
   window.App = { screen: screen, go: go, show: show, refresh: refresh, setTheme: setTheme, me: me };

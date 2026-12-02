@@ -88,6 +88,26 @@
     }
   });
 
+  // ---------- Состав: кто где, виден всем (без почты) ----------
+  App.screen('team', {
+    tab: 'more',
+    render: function () {
+      var all = Store.list('members').filter(function (m) { return m.status === 'active'; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+      var row = function (m, post) { return '<div class="row">' + UI.ava(m) + '<span style="flex:1"><b>' + esc(m.name) + '</b><small>' + esc(post) + '</small></span></div>'; };
+      var html = Units.all.map(function (u) {
+        var ppl = all.map(function (m) { var p = (m.positions || []).filter(function (x) { return x.unitId === u.id; })[0]; return p ? { m: m, p: p } : null; }).filter(Boolean);
+        var rank = { chair: 0, head: 0, deputy: 1, secretary: 2, member: 3 };
+        ppl.sort(function (a, b) { return rank[a.p.post] - rank[b.p.post]; });
+        return '<p class="group">' + esc(u.name) + ' · ' + ppl.length + '</p><div class="card">' +
+          (ppl.map(function (x) { return row(x.m, Units.postName(x.p)); }).join('') || '<p class="hint" style="padding:6px 0">Пока никого</p>') + '</div>';
+      }).join('');
+      var free = all.filter(function (m) { return !(m.positions || []).length; });
+      if (free.length) html += '<p class="group">Члены студсовета · ' + free.length + '</p><div class="card">' + free.map(function (m) { return row(m, 'Член студсовета'); }).join('') + '</div>';
+      return el('<div class="bar"><button class="ib" data-go="more" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Состав</h1></div><div class="scroll">' +
+        '<p class="hint" style="margin:12px 18px 0">Всего в студсовете: ' + all.length + '</p>' + html + '</div>');
+    }
+  });
+
   // ---------- Проектор: всё крупно, без меню ----------
   var clock = null;
   App.screen('projector', {

@@ -6,13 +6,63 @@
   var SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
   var emu = /[?&]emu\b/.test(location.search);
   var cfg = emu ? { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-studsovet' } : window.CLOUD_CONFIG;
-  var auth, db, unsubs = [], meUnsub = null, reqUnsub = null, waitNet = null, meJson = '';
+  var auth, db, unsubs = [], meUnsub = null, lastScope = '', reqUnsub = null, waitNet = null, meJson = '';
   var base = {}; // какой запись пришла из базы: с ней сравниваем при сохранении
   // Состояние входа: 'loading' | 'out' | 'apply' | 'wait' | 'left' | 'in'
   var state = cfg ? 'loading' : 'demo';
 
   // Коллекции, которые видит любой одобренный участник; заявки — только руководство.
   var COLS = ['members', 'events', 'tasks', 'comments', 'templates', 'announcements', 'reads', 'proposals', 'files', 'covers', 'going', 'avatars'];
+  // Бесплатный лимит базы — 50 000 чтений в сутки, а каждое открытие приложения перечитывает всё, что на него подписано.
+  // Поэтому грузим только нужное сейчас: открытые и свежие задачи, мероприятия за 2 месяца и будущие, объявления и отметки
+  // за учебный год. Комментарии, файлы и обложки — когда открыли задачу или мероприятие; старое — по запросу (Cloud.fetch).
+  var DAY = 864e5, parts = {}, needs = {};
+  function iso(d) { return new Date(d).toISOString(); }
+  function yearStart() { var n = new Date(); return new Date(n.getMonth() >= 7 ? n.getFullYear() : n.getFullYear() - 1, 7, 1); }
+  function queries(m) {
+    var now = Date.now(), y = iso(yearStart()), uid = auth.currentUser.uid, c = function (n) { return db.collection(n); };
+    var q = {
+      members: { all: c('members') }, templates: { all: c('templates') }, avatars: { all: c('avatars') },
+      events: { now: c('events').where('date', '>=', iso(now - 62 * DAY)), bin: c('events').where('deleted', '==', true) },
+      tasks: { open: c('tasks').where('status', '!=', 'done'), done: c('tasks').where('doneAt', '>=', iso(now - 45 * DAY)), bin: c('tasks').where('deleted', '==', true) },
+      announcements: { year: c('announcements').where('at', '>=', y) },
+      reads: { year: c('reads').where('at', '>=', y) },
+      going: { now: c('going').where('at', '>=', iso(now - 120 * DAY)) },
+      proposals: { open: c('proposals').where('status', '==', 'pending'), mine: c('proposals').where('authorUid', '==', uid) }
+    };
+    if (Units.isTop(m)) q.requests = { all: c('requests') };
+    if (Units.seesBrief(m)) { q.leads = { year: c('leads').where('at', '>=', y) }; q.subs = { all: c('subs') }; }
+    if (m.isAdmin) q.bugs = { all: c('bugs') };
+    return q;
+  }
+  // Несколько запросов к одной коллекции складываем в одну: документ мог попасть в два.
+  function feed(name, key, docs) {
+    var all = {}; (parts[name] = parts[name] || {})[key] = docs;
+    Object.keys(parts[name]).forEach(function (k) { parts[name][k].forEach(function (d) { all[d.id] = d; }); });
+    Store.load(name, Object.keys(all).map(function (k) { return all[k]; }));
+  }
+  function take(name, docs) {
+    // Id попадает в разметку (data-arg и т. п.): документы с «чужими» символами в id не берём — защита от подстановки кода.
+    return docs.filter(function (d) { return /^[\w-]+$/.test(d.id); }).map(function (d) { var x = d.data(); x.id = d.id; base[name + '/' + d.id] = JSON.stringify(d.data()); return x; });
+  }
+  function listen(name, key, q) {
+    unsubs.push(q.onSnapshot(function (snap) {
+      if (snap.docs) feed(name, key, take(name, snap.docs));
+      else feed(name, key, snap.exists ? take(name, [snap]) : []);
+    }, function (e) { console.warn('sync', name, key, e.code); }));
+  }
+  // Подписаться по требованию (открыли задачу — её комментарии). Повторный вызов ничего не делает.
+  function need(name, key, make) {
+    if (!db || state !== 'in' || needs[name + ':' + key]) return;
+    needs[name + ':' + key] = 1; listen(name, key, make(db));
+  }
+  // Один раз догрузить старое (отчёт за прошлый год, годовой план). Обещание — когда данные уже в Store.
+  function fetch(name, key, make) {
+    if (!db || state !== 'in') return Promise.resolve();
+    if (needs[name + ':' + key]) return needs[name + ':' + key];
+    return (needs[name + ':' + key] = make(db).get().then(function (snap) { feed(name, key, take(name, snap.docs)); })
+      .catch(function (e) { delete needs[name + ':' + key]; throw e; }));
+  }
   // pushTokens читаем только свой документ (правила не дают чужие).
   var OWN = ['pushTokens'];
 
@@ -23,19 +73,11 @@
   }
   function setState(s) { state = s; App.show(); }
 
-  function stopSync() { unsubs.forEach(function (u) { u(); }); unsubs = []; }
+  function stopSync() { unsubs.forEach(function (u) { u(); }); unsubs = []; parts = {}; needs = {}; }
   function sync(m) {
     stopSync();
-    // Закрытые коллекции слушаем только тем, кому правила их показывают.
-    var extra = (Units.isTop(m) ? ['requests'] : []).concat(Units.seesBrief(m) ? ['leads', 'subs'] : [], m.isAdmin ? ['bugs'] : []);
-    COLS.concat(extra).forEach(function (name) {
-      unsubs.push(db.collection(name).onSnapshot(function (snap) {
-        // Id попадает в разметку (data-arg и т. п.): документы с «чужими» символами в id не берём — защита от подстановки кода.
-        Object.keys(base).forEach(function (k) { if (k.indexOf(name + '/') === 0) delete base[k]; });
-        snap.docs.forEach(function (d) { base[name + '/' + d.id] = JSON.stringify(d.data()); });
-        Store.load(name, snap.docs.filter(function (d) { return /^[\w-]+$/.test(d.id); }).map(function (d) { var x = d.data(); x.id = d.id; return x; }));
-      }, function (e) { console.warn('sync', name, e.code); }));
-    });
+    var q = queries(m);
+    Object.keys(q).forEach(function (name) { Object.keys(q[name]).forEach(function (k) { listen(name, k, q[name][k]); }); });
     OWN.forEach(function (name) {
       unsubs.push(db.collection(name).doc(auth.currentUser.uid).onSnapshot(function (d) {
         if (d.exists) base[name + '/' + d.id] = JSON.stringify(d.data()); else delete base[name + '/' + d.id];
@@ -81,7 +123,10 @@
       if (m.status !== 'active') { stopSync(); return setState('left'); }
       base['members/' + d.id] = JSON.stringify(d.data());
       Store.load('members', [m].concat(Store.list('members').filter(function (x) { return x.id !== m.id; })));
-      if (state !== 'in') sync(m);
+      // Новая роль открывает закрытые разделы (сдачи, «Руководителям»): переподписываемся без перезахода.
+      var scope = [Units.isTop(m), Units.seesBrief(m), !!m.isAdmin].join();
+      if (state !== 'in' || scope !== lastScope) sync(m);
+      lastScope = scope;
       state = 'in'; App.show();
     }, function () { if (auth.currentUser && auth.currentUser.uid === user.uid) setState('apply'); });
   }
@@ -161,8 +206,25 @@
         setState('wait');
       });
     },
-    human: human
+    human: human,
+    need: need, fetch: fetch, yearStart: yearStart
   };
+
+  // Нет сети: изменения ложатся в память телефона и уходят сами, когда связь вернётся. Говорим об этом прямо.
+  function netbar(text, ok) {
+    var b = document.querySelector('.netbar');
+    if (!text) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.className = 'netbar'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+    b.textContent = text; b.classList.toggle('ok', !!ok);
+  }
+  function offline() { if (state === 'in') netbar('Нет сети. Изменения сохранены на телефоне и отправятся сами.'); }
+  window.addEventListener('offline', offline);
+  window.addEventListener('online', function () {
+    if (!document.querySelector('.netbar') || !db) return netbar('');
+    netbar('Связь есть, отправляем…', true);
+    db.waitForPendingWrites().then(function () { netbar('Всё отправлено', true); setTimeout(function () { netbar(''); }, 2500); });
+  });
+  document.addEventListener('DOMContentLoaded', function () { if (!navigator.onLine) setTimeout(offline, 3000); });
 
   document.addEventListener('DOMContentLoaded', start);
 })();

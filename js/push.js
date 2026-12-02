@@ -65,6 +65,31 @@
     });
   }
 
+  // Какие виды пушей человек выключил: хранится в его же pushTokens (off: { comment: true, … }), сервер их пропускает.
+  var KINDS = [['task', 'Новая задача мне'], ['soon', 'За час до срока'], ['digest', 'Сводка в 8:00 и 19:00'], ['comment', 'Комментарии к задачам'],
+    ['done', 'Поставленную мной задачу выполнили'], ['announcement', 'Важные объявления'], ['decision', 'Решение по моему предложению'],
+    ['proposal', 'Новые предложения мероприятий'], ['papers', 'Планы и отчёты: сроки и проверка'], ['leads', 'Записи «Руководителям»'], ['request', 'Новые заявки в студсовет']];
+  function prefs() {
+    var me = App.me(), rec = Store.get('pushTokens', me.id) || {}, off = rec.off || {};
+    var d = document.createElement('dialog'); d.className = 'dlg sheet';
+    d.innerHTML = '<form method="dialog"><p class="dt">Какие уведомления присылать</p>' + KINDS.map(function (k) {
+      return '<label class="row"><input type="checkbox" value="' + k[0] + '"' + (off[k[0]] ? '' : ' checked') + '><span style="flex:1">' + k[1] + '</span></label>';
+    }).join('') + '<div class="da"><button class="btn ghost sm" value="">Отмена</button><button class="btn sm" value="ok">Сохранить</button></div></form>';
+    document.body.appendChild(d);
+    var close = function () { if (d.open) d.close(); d.remove(); };
+    d.querySelector('form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (e.submitter && e.submitter.value === 'ok') {
+        var next = {}; d.querySelectorAll('input').forEach(function (i) { if (!i.checked) next[i.value] = true; });
+        var r = Store.get('pushTokens', me.id) || { id: me.id, tokens: {} }; r.off = next; Store.put('pushTokens', r);
+        UI.toast('Сохранено');
+      }
+      close();
+    });
+    d.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+    d.showModal();
+  }
+
   // Пробное уведомление себе — проверить, что всё работает.
   function test() {
     return firebase.auth().currentUser.getIdToken().then(function (tok) {
@@ -79,5 +104,5 @@
     return enabled() ? 'Включены на этом устройстве: сводка в 8:00 и 19:00, новые задачи, важные объявления, заявки и предложения.' : 'Выключены на этом устройстве.';
   }
 
-  window.Push = { test: test, enable: enable, disable: disable, enabled: enabled, notify: notify, status: status };
+  window.Push = { prefs: prefs, test: test, enable: enable, disable: disable, enabled: enabled, notify: notify, status: status };
 })();
