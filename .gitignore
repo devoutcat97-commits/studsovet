@@ -11,3 +11,4 @@
 !/.nojekyll
 !/.gitignore
 graphify-out/
+!/demo.html
