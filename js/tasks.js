@@ -18,7 +18,9 @@
   function names(t) { return t.open && !who(t).length ? 'Нужен человек' : who(t).map(function (u) { return short(member(u).name); }).join(', '); }
   function unitName(id) { var u = Units.unit(id); return !u ? '' : u.id === 'lead' ? 'Весь студсовет' : u.name; }
   // Пункты: [{ t: текст, done, uid (свой человек) или whoText (как в документе) }].
-  function itemsLeft(t) { return (t.items || []).filter(function (i) { return !i.done; }).length; }
+  // Отметки пунктов лежат в ticks {номер: true/false} — их пишут точечно, без потерь при одновременной работе.
+  function isDone(t, i) { var k = t.ticks && t.ticks[i]; return k != null ? !!k : !!(t.items[i] || {}).done; }
+  function itemsLeft(t) { return (t.items || []).filter(function (x, i) { return !isDone(t, i); }).length; }
 
   // Какие задачи видны под каждым фильтром.
   function pick(f, me) {
@@ -51,8 +53,8 @@
     var list = t.items || []; if (!list.length) return '';
     var can = canEdit(me, t) && !t.deleted;
     return '<div class="items"><p class="group" style="margin:16px 0 6px">Что нужно · ' + (list.length - itemsLeft(t)) + ' из ' + list.length + '</p>' + list.map(function (it, i) {
-      var p = it.uid ? short(member(it.uid).name) : it.whoText || '';
-      return '<label class="row item' + (it.done ? ' done-t' : '') + '"><input type="checkbox" data-item="' + i + '"' + (it.done ? ' checked' : '') + (can ? '' : ' disabled') + '>' +
+      var p = it.uid ? short(member(it.uid).name) : it.whoText || '', d = isDone(t, i);
+      return '<label class="row item' + (d ? ' done-t' : '') + '"><input type="checkbox" data-item="' + i + '"' + (d ? ' checked' : '') + (can ? '' : ' disabled') + '>' +
         '<span style="flex:1;min-width:0">' + esc(it.t) + (p ? '<small>' + esc(p) + '</small>' : '') + '</span></label>';
     }).join('') + '</div>';
   }
@@ -174,13 +176,15 @@
       s.addEventListener('change', function (e) {
         var c = e.target.closest('[data-item]'); if (!c) return;
         t = Store.get('tasks', id) || t;
-        var it = (t.items || [])[+c.dataset.item]; if (!it) return;
-        it.done = c.checked;
+        var n = +c.dataset.item; if (!(t.items || [])[n]) return;
+        var fx = {}; fx['ticks.' + n] = c.checked;
+        Store.patch('tasks', id, fx); t = Store.get('tasks', id);
         // Все пункты отмечены — задача выполнена; сняли галочку — снова в работе.
-        var was = t.status;
-        if (!itemsLeft(t)) { t.status = 'done'; t.doneAt = new Date().toISOString(); }
-        else if (t.status === 'done' || t.status === 'todo') { t.status = 'doing'; t.doneAt = null; }
-        Store.put('tasks', t); App.show();
+        var was = t.status, st = {};
+        if (!itemsLeft(t)) { if (was !== 'done') st = { status: 'done', doneAt: new Date().toISOString() }; }
+        else if (was === 'done' || was === 'todo') st = { status: 'doing', doneAt: null };
+        if (st.status) Store.patch('tasks', id, st);
+        App.show();
         if (t.status === 'done' && was !== 'done') { UI.toast('Все пункты готовы — задача выполнена'); doneSignal(t, me); }
       });
       s.querySelector('.segm').addEventListener('click', function (e) {
@@ -233,7 +237,7 @@
     var tomorrow = new Date(Date.now() + 864e5); tomorrow.setHours(18, 0, 0, 0);
     var local = new Date(tomorrow - tomorrow.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
     var s = el('<div class="bar"><button class="ib" data-go="tasks" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button><h1>Личная задача</h1></div>' +
-      '<div class="scroll"><form class="form" novalidate><p class="hint">Задача для себя: придёт напоминание за час до срока. Видят её только ты и руководство.</p>' +
+      '<div class="scroll"><form class="form" novalidate><p class="hint">Задача для себя: придёт напоминание за час до срока. В общих списках её видишь только ты (и руководство), но это не секрет: не пиши сюда личное.</p>' +
       '<label class="f">Что сделать<input class="inp" name="title" required maxlength="140" placeholder="Например, забрать грамоты"></label>' +
       '<label class="f">Срок<input class="inp" type="datetime-local" name="deadline" required value="' + local + '"></label>' +
       '<label class="f">Что нужно <span class="hint">необязательно: каждый пункт с новой строки</span><textarea class="inp" name="items" rows="3" maxlength="3000"></textarea></label>' +
@@ -336,8 +340,9 @@
         if (f.details.value.trim() !== was.details) cur.details = f.details.value.trim();
         if (f.items.value.trim() !== was.items.trim()) {
           // Отметки у пунктов с тем же текстом сохраняем.
-          var old = {}; (cur.items || []).forEach(function (i) { old[i.t] = i.done; });
+          var old = {}; (cur.items || []).forEach(function (i, n) { old[i.t] = isDone(cur, n); });
           cur.items = parseItems(f.items.value).map(function (i) { i.done = !!old[i.t]; return i; });
+          delete cur.ticks;
         }
         Store.put('tasks', cur);
         if (added.length && window.Push) Push.notify('task', cur.id);

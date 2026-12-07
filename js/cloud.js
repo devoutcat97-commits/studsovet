@@ -127,6 +127,7 @@
       var scope = [Units.isTop(m), Units.seesBrief(m), !!m.isAdmin].join();
       if (state !== 'in' || scope !== lastScope) sync(m);
       lastScope = scope;
+      if (state !== 'in') setTimeout(function () { if (window.Push) Push.refresh(); }, 5000);
       state = 'in'; App.show();
     }, function () { if (auth.currentUser && auth.currentUser.uid === user.uid) setState('apply'); });
   }
@@ -151,6 +152,18 @@
         } else job = ref.set(copy);
         base[name + '/' + rec.id] = JSON.stringify(copy);
         job.catch(function (e) { UI.toast('Не сохранилось: нет прав или нет сети (' + e.code + ').'); });
+      },
+      patch: function (name, key, fields) {
+        var b = base[name + '/' + key];
+        if (b) {
+          var was = JSON.parse(b);
+          Object.keys(fields).forEach(function (k) {
+            var p = k.split('.');
+            if (p.length === 2) { was[p[0]] = Object.assign({}, was[p[0]]); was[p[0]][p[1]] = fields[k]; } else was[k] = fields[k];
+          });
+          base[name + '/' + key] = JSON.stringify(was);
+        }
+        db.collection(name).doc(key).update(fields).catch(function (e) { UI.toast('Не сохранилось: нет прав или нет сети (' + e.code + ').'); });
       },
       remove: function (name, key) { delete base[name + '/' + key]; db.collection(name).doc(key).delete().catch(function (e) { UI.toast('Не удалилось (' + e.code + ').'); }); }
     });

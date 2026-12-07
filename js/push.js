@@ -46,6 +46,20 @@
       saveTokens(function (all) { all[t] = { device: device(), at: new Date().toISOString() }; });
     });
   }
+  // Адрес устройства иногда меняется (обновление браузера, переустановка). Без проверки пуши молча перестают приходить:
+  // при каждом входе тихо спрашиваем текущий адрес и дописываем его, если он новый или пропал из базы.
+  function refresh() {
+    if (!enabled() || !ready()) return;
+    Promise.all([loadMessaging(), navigator.serviceWorker.ready]).then(function (r) {
+      return firebase.messaging().getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: r[1] });
+    }).then(function (t) {
+      var me = App.me(), rec = me && Store.get('pushTokens', me.id);
+      if (!t || !rec || (t === token() && rec.tokens && rec.tokens[t])) return;
+      try { localStorage.setItem(KEY, t); } catch (e) { /* ok */ }
+      var fx = {}; fx['tokens.' + t] = { device: device(), at: new Date().toISOString() };
+      Store.patch('pushTokens', me.id, fx);
+    }).catch(function () { /* нет сети — проверим в следующий раз */ });
+  }
   function disable() {
     var t = token();
     try { localStorage.removeItem(KEY); } catch (e) { /* ok */ }
@@ -104,5 +118,5 @@
     return enabled() ? 'Включены на этом устройстве: сводка в 8:00 и 19:00, новые задачи, важные объявления, заявки и предложения.' : 'Выключены на этом устройстве.';
   }
 
-  window.Push = { prefs: prefs, test: test, enable: enable, disable: disable, enabled: enabled, notify: notify, status: status };
+  window.Push = { prefs: prefs, test: test, enable: enable, disable: disable, refresh: refresh, enabled: enabled, notify: notify, status: status };
 })();

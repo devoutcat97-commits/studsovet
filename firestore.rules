@@ -78,7 +78,7 @@ service cloud.firestore {
       // «Нужен человек»: любой участник может взять задачу себе — и больше ничего в ней не менять.
       allow update: if manages(resource.data.unitId) || ownsEvent(resource.data.get('eventId', null))
         || (isMember() && (resource.data.get('assigneeUid', null) == request.auth.uid || request.auth.uid in resource.data.get('assignees', []))
-            && onlyChanged(['status', 'doneAt', 'items']))
+            && onlyChanged(['status', 'doneAt', 'items', 'ticks']))
         || (isMember() && personalOwn(resource.data) && personalOwn(request.resource.data))
         || (isMember() && resource.data.get('open', false) == true && resource.data.get('assignees', []).size() == 0
             && request.resource.data.assignees == [request.auth.uid] && request.resource.data.assigneeUid == request.auth.uid

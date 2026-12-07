@@ -33,6 +33,17 @@
       save();
       return rec;
     },
+    // Точечная правка полей ('ticks.3': true): два человека, отмечающие разные пункты
+    // одновременно или без сети, не затирают друг друга.
+    patch: function (name, key, fields) {
+      var rec = col(name)[key]; if (!rec) return;
+      Object.keys(fields).forEach(function (k) {
+        var p = k.split('.');
+        if (p.length === 2) { rec[p[0]] = Object.assign({}, rec[p[0]]); rec[p[0]][p[1]] = fields[k]; } else rec[k] = fields[k];
+      });
+      if (remote) remote.patch(name, key, fields);
+      save();
+    },
     remove: function (name, key) {
       delete col(name)[key];
       if (remote) remote.remove(name, key);

@@ -25,7 +25,9 @@
     var u = Units.unit(unitId);
     if (!u) return '<select class="inp" name="post" disabled><option>—</option></select>';
     var posts = Units.posts[u.kind];
-    return '<select class="inp" name="post">' + Object.keys(posts).map(function (k) {
+    // Без выбора — рядовая должность; в руководстве рядовой нет, там пусть выберут сами.
+    if (!sel && posts.member) sel = 'member';
+    return '<select class="inp" name="post">' + (sel ? '' : '<option value="">— выбери должность —</option>') + Object.keys(posts).map(function (k) {
       return '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' + posts[k] + '</option>';
     }).join('') + '</select>';
   }
@@ -45,7 +47,7 @@
     var out = [];
     s.querySelectorAll('.pos').forEach(function (r) {
       var u = r.querySelector('[name=unit]').value, p = r.querySelector('[name=post]');
-      if (u && p && !p.disabled) out.push({ unitId: u, post: p.value });
+      if (u && p && !p.disabled && p.value) out.push({ unitId: u, post: p.value });
     });
     return out;
   }
@@ -53,6 +55,8 @@
   App.screen('auth_out', {
     noTabs: true,
     render: function () {
+      // iPhone, открыто с иконки: окно входа Google там часто не открывается.
+      var IOS_APP = navigator.standalone === true;
       var s = el('<div class="scroll"><div class="center" style="padding-top:48px">' + LOGO +
         '<div><h1>Студенческий совет</h1><p>Алтайский филиал РАНХиГС. Задачи, мероприятия и объявления актива в одном месте.</p></div>' +
         '<form class="form" style="padding:0" novalidate>' +
@@ -63,6 +67,7 @@
         '<button class="btn" name="in">Войти</button>' +
         '<button class="btn ghost" type="button" name="up">Зарегистрироваться</button>' +
         '<div class="or">или</div><button class="btn ghost" type="button" name="google">Войти через Google</button>' +
+        (IOS_APP ? '<p class="hint" style="text-align:center">На iPhone с иконки Google может не открыться. Входил(а) через Google? Впиши почту, нажми «Забыл(а) пароль», задай пароль и входи по почте.</p>' : '') +
         '<button class="link" type="button" name="reset" style="align-self:center">Забыл(а) пароль</button></form></div></div>');
       var f = s.querySelector('form');
       s.querySelector('.eye').addEventListener('click', function () {
@@ -84,7 +89,7 @@
       f.google.addEventListener('click', function () { run(f.google, Cloud.google()); });
       f.reset.addEventListener('click', function () {
         if (!f.email.value.trim()) return fail(s, 'Впиши почту, и пришлём ссылку для нового пароля.');
-        Cloud.reset(f.email.value.trim()).then(function () { fail(s, 'Если аккаунт с почтой ' + f.email.value.trim() + ' есть, письмо придёт в течение пары минут. ' + 'Не видно — загляни в «Спам»: отправитель noreply@studsovet-alt.firebaseapp.com. ' + 'Если регистрировался(ась) через Google — пароля нет, просто нажми «Войти через Google».'); })
+        Cloud.reset(f.email.value.trim()).then(function () { fail(s, 'Если аккаунт с почтой ' + f.email.value.trim() + ' есть, письмо придёт в течение пары минут. ' + 'Не видно — загляни в «Спам»: отправитель noreply@studsovet-alt.firebaseapp.com. ' + (IOS_APP ? 'По ссылке из письма задай пароль и входи по почте.' : 'Если регистрировался(ась) через Google — пароля нет, просто нажми «Войти через Google».')); })
           .catch(function (e) { fail(s, Cloud.human(e)); });
       });
       return s;
@@ -112,6 +117,7 @@
         e.preventDefault();
         var name = (f.first.value.trim() + ' ' + f.last.value.trim()).trim();
         if (!f.first.value.trim() || !f.last.value.trim()) return fail(s, 'Напиши имя и фамилию.');
+        if ([].some.call(s.querySelectorAll('select[name=post]:not([disabled])'), function (x) { return !x.value; })) return fail(s, 'Выбери должность.');
         if (!f.ok.checked) return fail(s, 'Без согласия на хранение данных заявку не отправить.');
         busy(f.send, true);
         Cloud.request({ name: name, email: u.email || '', positions: readPositions(s), at: new Date().toISOString() })
@@ -175,6 +181,8 @@
           Store.remove('requests', q.id); App.show(); };
           if ((q.positions || []).some(function (p) { return p.unitId === 'lead'; }))
             UI.confirm(q.name + ' просит должность «' + Units.title(q) + '». Она даёт права руководства. Одобрить?', 'Одобрить').then(function (ok) { if (ok) put(); });
+          else if ((q.positions || []).some(function (p) { return p.post !== 'member'; }))
+            UI.confirm(q.name + ' просит должность «' + Units.title(q) + '»: сможет ставить задачи и создавать мероприятия своего подразделения. Одобрить?', 'Одобрить').then(function (ok) { if (ok) put(); });
           else put();
         }
         if (r) UI.confirm('Отклонить заявку?', 'Отклонить', true).then(function (ok) { if (ok) { Store.remove('requests', r.dataset.reject); App.show(); } });

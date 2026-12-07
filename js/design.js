@@ -125,7 +125,7 @@
   }
   function howToInstall() {
     var ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    var text = ios ? '1. Открой этот сайт в Safari.\n2. Нажми «Поделиться» (квадрат со стрелкой вверх).\n3. Выбери «На экран „Домой“» и нажми «Добавить».\n4. Дальше открывай приложение с иконки — только так на iPhone приходят уведомления.'
+    var text = ios ? '1. Открой этот сайт в Safari.\n2. Нажми «Поделиться» (квадрат со стрелкой вверх).\n3. Выбери «На экран „Домой“» и нажми «Добавить».\n4. Дальше открывай приложение с иконки — только так на iPhone приходят уведомления.\n5. В приложении с иконки войди ещё раз: почтой и паролем (Google там может не открыться).'
       : '1. Открой этот сайт в Chrome.\n2. Нажми ⋮ в правом верхнем углу.\n3. Выбери «Добавить на главный экран» или «Установить приложение».\n4. Дальше открывай приложение с иконки.';
     var d = document.createElement('dialog'); d.className = 'dlg';
     d.innerHTML = '<p class="dt">Как поставить на экран</p><p style="white-space:pre-line;font-size:15px;line-height:1.5">' + text + '</p><div class="da"><button class="btn sm">Понятно</button></div>';
