@@ -230,13 +230,29 @@
     if (!b) { b = document.createElement('div'); b.className = 'netbar'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
     b.textContent = text; b.classList.toggle('ok', !!ok);
   }
-  function offline() { if (state === 'in') netbar('Нет сети. Изменения сохранены на телефоне и отправятся сами.'); }
-  window.addEventListener('offline', offline);
-  window.addEventListener('online', function () {
+  // Сигнал «offline» на Android бывает ложным (переключение Wi-Fi ↔ мобильный), а «online» потом не приходит.
+  // Поэтому сеть проверяем сами: настоящий запрос наружу, и пока плашка висит — повторяем каждые 5 секунд.
+  var pingT = null;
+  function ping() {
+    return window.fetch('https://www.gstatic.com/generate_204?' + Date.now(), { mode: 'no-cors', cache: 'no-store' }).then(function () { return true; }, function () { return false; });
+  }
+  function offline() {
+    if (state !== 'in' || pingT) return;
+    ping().then(function (ok) {
+      if (ok || pingT) return;
+      netbar('Нет сети. Изменения сохранены на телефоне и отправятся сами.');
+      pingT = setInterval(function () { ping().then(function (up) { if (up) online(); }); }, 5000);
+    });
+  }
+  function online() {
+    if (pingT) { clearInterval(pingT); pingT = null; }
     if (!document.querySelector('.netbar') || !db) return netbar('');
     netbar('Связь есть, отправляем…', true);
-    db.waitForPendingWrites().then(function () { netbar('Всё отправлено', true); setTimeout(function () { netbar(''); }, 2500); });
-  });
+    var done = function () { netbar('Всё отправлено', true); setTimeout(function () { netbar(''); }, 2500); };
+    db.waitForPendingWrites().then(done, done);
+  }
+  window.addEventListener('offline', offline);
+  window.addEventListener('online', online);
   document.addEventListener('DOMContentLoaded', function () { if (!navigator.onLine) setTimeout(offline, 3000); });
 
   document.addEventListener('DOMContentLoaded', start);
