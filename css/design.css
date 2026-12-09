@@ -367,32 +367,3 @@ body:has(.updbar) .composer{margin-bottom:76px}
 .items .row.item input{width:22px;height:22px;margin-top:1px;accent-color:#951A1D;flex:none}
 .items .row.item small{display:block;color:var(--text-2);font-size:13px}
 .items .row.item.done-t span{text-decoration:line-through;color:var(--text-2)}
-
-/* Новый год (js/winter.js): снег, гирлянда. Снег не мешает нажатиям и уходит под тосты и диалоги. */
-:root{--snow:rgba(96,128,184,.42)}
-[data-theme=dark]{--snow:rgba(255,255,255,.55)}
-.snow{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
-.snow i{position:absolute;top:-12px;width:var(--s);height:var(--s);border-radius:50%;background:var(--snow);animation:snowfall var(--d) linear infinite}
-@keyframes snowfall{to{transform:translate(var(--w),calc(100vh + 24px))}}
-.dayhero>.garland{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top) + 56px);height:24px;pointer-events:none}
-.garland svg{position:absolute;inset:0;width:100%;height:20px}
-.garland path{fill:none;stroke:rgba(255,255,255,.4);stroke-width:1;vector-effect:non-scaling-stroke}
-.garland i{position:absolute;width:7px;height:9px;margin-left:-3.5px;border-radius:50% 50% 45% 45%;background:var(--gold);box-shadow:0 0 8px 2px rgba(246,188,37,.55);animation:twinkle 2.4s ease-in-out infinite}
-.garland i.b1{background:#FFF4D6;box-shadow:0 0 8px 2px rgba(255,244,214,.6)}
-.garland i.b2{background:#9DB8FF;box-shadow:0 0 8px 2px rgba(157,184,255,.6)}
-@keyframes twinkle{50%{opacity:.45;box-shadow:none}}
-@media (prefers-reduced-motion:reduce){.garland i{animation:none}.snow{display:none}}
-
-/* Тайный Санта (js/santa.js) */
-.gift{width:40px;height:40px;border-radius:50%;background:var(--brand-soft);color:var(--brand-text);display:grid;place-items:center;flex:none}
-.gift.big{width:52px;height:52px}
-.santa-h{display:flex;gap:14px;align-items:center}
-.santa-h small{display:block;color:var(--text-2);font-size:14px;margin-top:2px}
-.santa-r .row{gap:12px}
-.santa-name{font-size:22px;letter-spacing:-.01em}
-.santa-w{white-space:pre-line;margin-top:6px}
-.santa-q{padding:12px 0;border-bottom:1px solid var(--line)}
-.santa-q:last-of-type{border-bottom:0}
-.santa-a{color:var(--brand-text);font-weight:500;margin-top:4px}
-.santa-a:before{content:"— "}
-.santa-ans{display:flex;gap:8px;margin-top:8px}.santa-ans .inp{flex:1;min-width:0}

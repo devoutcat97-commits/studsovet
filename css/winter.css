@@ -1,0 +1,164 @@
+/* Новый год (js/winter.js, js/santa.js). Бордовый и золото РАНХиГС + классика: красные, зелёные, синие шары, ёлка.
+   Снег только в шапках; всё движение выключается при «уменьшить движение». */
+
+/* ---------- Конфетти и салют ---------- */
+.cf{position:fixed;width:7px;height:11px;margin:-5px 0 0 -3px;border-radius:2px;pointer-events:none;z-index:95}
+.cf.rd{width:8px;height:8px;border-radius:50%}
+.cf.fl{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.9),0 0 0 1px rgba(150,170,210,.4)}
+.nysalute{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 40%,rgba(149,26,29,.6),rgba(20,8,8,.85));animation:nyfade .4s both}
+.nysalute.out,.drawshow.out{opacity:0;transition:opacity .45s}
+.nyst{text-align:center;color:#fff}
+.nyst b{display:block;font-size:40px;line-height:1.1;font-weight:700;letter-spacing:-.02em;color:#FFE08A;text-shadow:0 0 24px rgba(246,188,37,.6);animation:nypop .8s var(--ease) both}
+.nyst small{display:block;margin-top:8px;font-size:16px;opacity:.85}
+@keyframes nyfade{from{opacity:0}}
+@keyframes nypop{from{transform:scale(.4);opacity:0}}
+
+/* ---------- Наряд шапки: снег, гирлянда с шарами, сугроб ---------- */
+.nyhero>.nysnow{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.nysnow i{position:absolute;top:-8px;border-radius:50%;background:#fff;animation:nyfall linear infinite}
+@keyframes nyfall{to{transform:translate(var(--w),440px)}}
+.nyhero>.nygar{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top) + 60px);height:56px;pointer-events:none;z-index:3}
+.nygar svg{position:absolute;left:0;top:0;width:100%;height:16px;overflow:visible}
+.nygar path{fill:none;stroke:rgba(255,255,255,.5);stroke-width:1.2;vector-effect:non-scaling-stroke}
+.nygar .lt{position:absolute;width:6px;height:8px;margin-left:-3px;border-radius:50%;background:#FFE08A;box-shadow:0 0 8px 2px rgba(255,214,107,.75);animation:twinkle 2.2s ease-in-out infinite}
+.nygar .lt:nth-of-type(4n+2){background:#9DB8FF;box-shadow:0 0 8px 2px rgba(157,184,255,.7)}
+@keyframes twinkle{50%{opacity:.4;box-shadow:none}}
+.orn{position:absolute;width:33px;margin-left:-16.5px;padding:0 6px 6px;background:none;border:0;pointer-events:auto;cursor:pointer;transform-origin:50% 0;animation:swing 3.6s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
+.orn:before{content:"";display:block;width:1px;height:var(--len);margin:0 auto;background:rgba(255,255,255,.65)}
+.orn span{display:block;width:21px;height:21px;border-radius:50%;position:relative;background:radial-gradient(circle at 34% 30%,rgba(255,255,255,.75) 0,transparent 32%),var(--c);box-shadow:0 3px 5px rgba(0,0,0,.3)}
+.orn span:before{content:"";position:absolute;left:7.5px;top:-3px;width:6px;height:4px;border-radius:1px;background:#E8C25A}
+.orn.b0{--c:#F6BC25}.orn.b1{--c:#E33A3F}.orn.b2{--c:#22924A}.orn.b3{--c:#D9DEE8}
+@keyframes swing{0%,100%{transform:rotate(6deg)}50%{transform:rotate(-6deg)}}
+.orn.hit,.tb.hit{animation:swinghit 1.5s ease-out}
+@keyframes swinghit{0%{transform:rotate(0)}14%{transform:rotate(30deg)}34%{transform:rotate(-22deg)}54%{transform:rotate(13deg)}74%{transform:rotate(-6deg)}100%{transform:rotate(0)}}
+.nyhero>.drift{position:absolute;left:0;right:0;bottom:-1px;height:22px;z-index:1;cursor:pointer;animation:driftin 1.4s var(--ease) both}
+.drift svg{display:block;width:100%;height:100%}
+.drift path{fill:#fff}
+[data-theme=dark] .drift path,[data-theme=dark] .cap path{fill:#E9E3DF}
+.drift.gone{transform:translateY(100%);opacity:0;transition:transform .45s var(--ease),opacity .45s}
+@keyframes driftin{from{transform:translateY(100%)}}
+
+/* «Сводка» в праздники: место под шары, колпак на логотипе, отсчёт до Нового года */
+body[data-ny] .dayhero .hhi{margin-top:58px}
+body[data-ny] .dayhero{padding-bottom:38px}
+.nyhat{position:absolute;left:-7px;top:-15px;width:32px;height:28px;transform:rotate(-20deg);pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
+.nyc{display:inline-flex;align-items:center;gap:7px;margin-top:12px;padding:6px 14px 6px 10px;border-radius:20px;background:rgba(0,0,0,.16);border:1px solid rgba(246,188,37,.5);color:#FFE08A;font-weight:600;font-size:14px}
+.nyc .i{width:16px;height:16px;color:#F6BC25;fill:#F6BC25;animation:nystar 3s ease-in-out infinite}
+@keyframes nystar{50%{transform:scale(1.25) rotate(18deg)}}
+
+/* Снег на карточках — касание или движение пальцем смахивает его */
+.capped{position:relative;overflow:visible}
+.cap{position:absolute;left:12px;right:12px;top:-9px;height:16px;z-index:2;cursor:pointer;filter:drop-shadow(0 2px 2px rgba(31,26,25,.14));animation:capin 1s var(--ease) both}
+.cap:after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px}
+.cap svg{display:block;width:100%;height:100%}
+.cap path{fill:#fff}
+.cap.gone{transform:translateY(-14px) scale(1.05);opacity:0;transition:transform .45s var(--ease),opacity .45s}
+@keyframes capin{from{transform:scaleY(0);transform-origin:50% 100%}}
+
+/* ---------- Тайный Санта: карточка на «Сводке» ---------- */
+.santa-c{position:relative;background:linear-gradient(135deg,#A82227,#6E1316);border:0;color:#fff}
+.santa-c:after{content:"";position:absolute;right:58px;top:0;bottom:0;width:12px;background:linear-gradient(#F6BC25,#C98E0F);opacity:.35;pointer-events:none}
+.santa-c .row{border:0;color:#fff;position:relative;z-index:1}
+.santa-c b{color:#FFE08A;font-size:17px}
+.santa-c small{color:rgba(255,255,255,.85)}
+.santa-c .gift{background:#F6BC25;color:#6E1316;animation:wobble 3s ease-in-out infinite}
+.santa-c .tag.gold{box-shadow:0 0 0 2px rgba(255,255,255,.4)}
+@keyframes wobble{0%,68%,100%{transform:rotate(0)}73%{transform:rotate(-12deg)}78%{transform:rotate(10deg)}84%{transform:rotate(-6deg)}90%{transform:rotate(3deg)}}
+
+/* ---------- Тайный Санта: экран ---------- */
+.santa-scr .scroll{padding-bottom:110px}
+.shero{position:relative;overflow:hidden;padding:calc(env(safe-area-inset-top) + 12px) 20px 40px;color:#fff;
+  background:radial-gradient(110% 80% at 90% 0,#C62B30 0,transparent 60%),radial-gradient(80% 70% at 0 100%,rgba(30,122,60,.35) 0,transparent 65%),linear-gradient(165deg,#9E1C20,#560D10)}
+.shero>.shtop,.shero>p,.shero>h1,.shero>.scount{position:relative;z-index:2}
+.shero .hb{color:#fff;background:rgba(255,255,255,.14)}
+.skick{margin-top:62px;font-size:14px;font-weight:600;color:#FFE08A}
+.stitle{margin-top:4px;font-size:46px;line-height:.98;font-weight:700;letter-spacing:-.03em;animation:nypop .8s var(--ease) both}
+.stitle em{display:block;font-style:normal;color:#F6BC25;text-shadow:0 0 30px rgba(246,188,37,.45)}
+.ssub{margin-top:12px;font-size:16px;color:rgba(255,255,255,.9)}
+.scount{display:inline-flex;align-items:center;gap:12px;margin-top:16px;padding:10px 16px 10px 12px;border-radius:16px;background:rgba(0,0,0,.2);border:1px solid rgba(246,188,37,.4)}
+.scount b{min-width:40px;text-align:center;font-size:34px;line-height:1;font-weight:700;color:#F6BC25}
+.scount b .i{width:30px;height:30px}
+.scount span{font-size:13px;line-height:1.25;color:rgba(255,255,255,.88)}
+.sbody>.card:first-child{margin-top:14px}
+.santa-scr .card h2{justify-content:flex-start}
+.santa-scr .sgift h2{justify-content:center}
+.santa-scr .card h2 .i{width:20px;height:20px;margin-right:8px;color:var(--brand-text);vertical-align:-3px}
+
+.btn.gold{display:flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(180deg,#F9CB4C,#E2A614);color:#3A2500;font-weight:700;box-shadow:0 6px 16px -6px rgba(226,166,20,.7)}
+.btn.gold .i{width:20px;height:20px}
+.btn.gold:disabled{opacity:.5;box-shadow:none}
+
+/* Ёлка с игрушками-участниками */
+.stree{padding:18px 12px 16px;text-align:center;background:radial-gradient(80% 55% at 50% 35%,#FFF3D6,var(--surface) 72%)}
+[data-theme=dark] .stree{background:radial-gradient(80% 55% at 50% 35%,#3C2A18,var(--surface) 72%)}
+.tree{position:relative;width:min(100%,330px);margin:0 auto;aspect-ratio:1}
+.tree svg{display:block;width:100%;height:100%}
+.tsn{fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;opacity:.92}
+.tin{fill:none;stroke:#F6BC25;stroke-width:3;stroke-linecap:round;stroke-dasharray:.1 8;animation:tin 1.4s linear infinite}
+@keyframes tin{to{stroke-dashoffset:-16.2}}
+.tstar{fill:#F6BC25;filter:drop-shadow(0 0 6px rgba(246,188,37,.9));transform-box:fill-box;transform-origin:center;animation:nystar 3s ease-in-out infinite}
+.tb{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;padding:0;border:0;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:700;color:#fff;cursor:pointer;
+  background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.75) 0,transparent 33%),var(--c);box-shadow:0 3px 6px rgba(0,0,0,.35);transform-origin:50% -6px}
+.tb:before{content:"";position:absolute;top:-4px;left:50%;margin-left:-3px;width:6px;height:4px;border-radius:1px;background:#E8C25A}
+.tb:after{content:"";position:absolute;inset:-7px}
+.tb.c0{--c:#D9262C}.tb.c1{--c:#E9AC1B;color:#3A2500}.tb.c2{--c:#2858C8}.tb.c3{--c:#8E1A1E}.tb.c4{--c:#C9CFDA;color:#2A2F3A}
+.tb.me{box-shadow:0 0 0 3px #F6BC25,0 0 16px 4px rgba(246,188,37,.85)}
+.tb.drop{animation:drop .9s var(--ease) both}
+@keyframes drop{0%{transform:translateY(-80px) scale(.4);opacity:0}55%{transform:translateY(3px) rotate(10deg);opacity:1}78%{transform:rotate(-6deg)}100%{transform:none}}
+.tcap{margin-top:10px;font-size:14px;color:var(--text-2)}
+.tcap b{display:block;font-size:17px;color:var(--text)}
+
+/* Коробка с подарком: бант развязывается, крышка улетает */
+.sgift{text-align:center;padding-bottom:20px}
+.gbox{position:relative;display:block;width:180px;height:180px;margin:14px auto 12px;padding:0;background:none;border:0;cursor:pointer;transform-origin:50% 100%;animation:wobble 2.6s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
+.gbox:before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,rgba(246,188,37,.5),transparent 66%);animation:glow 2s ease-in-out infinite}
+@keyframes glow{50%{transform:scale(1.18);opacity:.55}}
+.gbody{position:absolute;left:20px;right:20px;bottom:6px;height:112px;border-radius:9px;
+  background:linear-gradient(90deg,transparent 43%,#F6BC25 43%,#F6BC25 57%,transparent 57%),linear-gradient(160deg,#C9272D,#7E1417);box-shadow:inset 0 -8px 0 rgba(0,0,0,.14),0 14px 22px -10px rgba(110,19,22,.7)}
+.glid{position:absolute;left:10px;right:10px;bottom:112px;height:34px;z-index:1;border-radius:8px;
+  background:linear-gradient(90deg,transparent 43%,#FFD45C 43%,#FFD45C 57%,transparent 57%),linear-gradient(160deg,#DA3339,#901B1F);box-shadow:0 4px 0 rgba(0,0,0,.16);
+  transition:transform .75s cubic-bezier(.3,1.3,.5,1),opacity .5s .35s}
+.gbow{position:absolute;left:50%;top:2px;width:0;height:0}
+.gbow i{position:absolute;bottom:0;width:40px;height:28px;border:7px solid #F6BC25;border-radius:50%;transition:transform .45s var(--ease)}
+.gbow i:first-child{right:-2px;transform:rotate(-22deg);transform-origin:100% 100%}
+.gbow i:last-child{left:-2px;transform:rotate(22deg);transform-origin:0 100%}
+.gbox.open{animation:none}
+.gbox.open .gbow i:first-child{transform:rotate(-95deg) scale(.3)}
+.gbox.open .gbow i:last-child{transform:rotate(95deg) scale(.3)}
+.gbox.open .glid{transform:translate(30px,-130px) rotate(32deg);opacity:0}
+.gbox.open .gbody{animation:boxpop .5s .3s var(--ease)}
+@keyframes boxpop{50%{transform:scale(1.06,.92)}}
+
+/* Имя подопечного и письмо-пожелание */
+.sreveal{text-align:center;color:#fff;border:0;background:radial-gradient(90% 70% at 50% 0,#C62B30,transparent 70%),linear-gradient(170deg,#9E1C20,#560D10)}
+.sreveal .fk{color:#FFE08A;font-size:14px}
+.sreveal.pop{animation:revealpop .9s var(--ease) both}
+@keyframes revealpop{0%{transform:scale(.55) rotate(-5deg);opacity:0}60%{transform:scale(1.04)}100%{transform:none}}
+.sto{display:flex;flex-direction:column;align-items:center;gap:10px;margin:14px 0 16px}
+.sto>:first-child{box-shadow:0 0 0 3px #F6BC25,0 0 20px 4px rgba(246,188,37,.5)}
+.sto b{font-size:27px;line-height:1.15;letter-spacing:-.02em}
+.sletter{position:relative;overflow:hidden;padding:16px 16px 14px;border-radius:12px;text-align:left;background:#FFF8E8;color:#3A2A1F;box-shadow:0 8px 18px -8px rgba(0,0,0,.55)}
+.sletter:before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:repeating-linear-gradient(-45deg,#D9262C 0 8px,#FFF8E8 8px 14px,#2858C8 14px 22px,#FFF8E8 22px 28px)}
+.sletter small{font-size:12px;font-weight:700;color:#8A5E22}
+.sletter p{margin-top:2px;white-space:pre-line}
+.sletter .hint{color:#6E5A44}
+.sreveal>.hint{margin-top:12px;color:rgba(255,255,255,.85)}
+.smail{border:1.5px solid #F6BC25}
+
+/* Шоу жеребьёвки */
+.drawshow{position:fixed;inset:0;z-index:92;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:40px;padding:24px;color:#fff;background:radial-gradient(circle at 50% 40%,#A82227,#2E0809);animation:nyfade .3s both}
+.dsring{position:relative;width:240px;height:240px;animation:spin 1.1s linear infinite}
+.dsring:before{content:"";position:absolute;left:50%;top:50%;width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;background:radial-gradient(circle,rgba(246,188,37,.7),transparent 70%)}
+.dsring .tb{left:50%;top:50%;transform-origin:50% 50%;transform:rotate(var(--a)) translate(100px) rotate(calc(-1 * var(--a)));transition:transform .25s ease-in-out}
+.dsring .tb{width:42px;height:42px;margin:-21px 0 0 -21px;font-size:13px}
+.drawshow.boom .dsring{animation:none}
+.dsgift{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;color:#F6BC25;stroke-width:1.5;filter:drop-shadow(0 0 14px rgba(246,188,37,.7));animation:nypop .7s var(--ease) both}
+.drawshow.boom .tb{transform:rotate(var(--a)) translate(190px) rotate(calc(-1 * var(--a))) scale(.3);opacity:0;transition:transform .9s var(--ease),opacity .9s}
+@keyframes spin{to{transform:rotate(360deg)}}
+.dst{max-width:320px;text-align:center;font-size:17px;font-weight:600}
+.dst b{display:block;margin-bottom:8px;font-size:32px;color:#FFE08A;animation:nypop .6s var(--ease) both}
+.dst .btn{margin-top:22px}
+
+@media (prefers-reduced-motion:reduce){
+  .orn,.lt,.tb,.gbox,.gbox:before,.tin,.tstar,.dsring,.santa-c .gift,.nyc .i,.stitle,.drift,.cap{animation:none!important}
+}
