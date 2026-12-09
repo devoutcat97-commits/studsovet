@@ -85,8 +85,8 @@
         (neu ? ';animation-delay:' + (k++ * 90) + 'ms' : '') + '">' + esc(initials(x.id)) + '</button>';
     }).join('');
     var n = ps.length;
-    return '<div class="card stree"><div class="tree">' + TREE + balls + '</div><p class="tcap"><b>' + n + ' ' + UI.plural(n, 'игрушка', 'игрушки', 'игрушек') + ' на ёлке</b>' +
-      (n ? 'Каждая — участник. Нажми, чтобы узнать, чья.' : 'Пока ёлка пустая — повесь первую игрушку!') + '</p></div>';
+    return '<div class="card stree"><div class="tree">' + TREE + balls + '</div><p class="tcap"><b>' + (n ? 'Уже участвуют: ' + n : 'Ёлка пока пустая') + '</b>' +
+      (n ? 'У каждого участника своя игрушка. Нажми на неё, чтобы увидеть имя.' : 'Нажми «Участвую» и повесь первую игрушку!') + '</p></div>';
   }
   function hero(c) {
     var days = c && c.date ? Math.round((new Date(c.date + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5) : null;
@@ -123,7 +123,7 @@
         // До жеребьёвки: ёлка с участниками, «Участвую» с пожеланием, передумать.
         html += tree(ps, me);
         html += '<form class="card form sjoin" id="join" novalidate><h2>' + (inn ? 'Твоя игрушка уже на ёлке' : 'Повесь свою игрушку на ёлку') + '</h2>' +
-          '<label class="f">Что бы ты хотел(а) получить <span class="hint">необязательно</span><textarea class="inp" name="wish" rows="3" maxlength="500" placeholder="Например: люблю чай, настолки, всё с котиками">' + esc(inn ? inn.wish : '') + '</textarea></label>' +
+          '<label class="f">Что бы ты хотел(а) получить<textarea class="inp" name="wish" rows="3" maxlength="500" required placeholder="Например: люблю чай, настолки, всё с котиками">' + esc(inn ? inn.wish : '') + '</textarea></label>' +
           '<button class="btn gold"><svg class="i"><use href="#gift"/></svg>' + (inn ? 'Сохранить пожелание' : 'Участвую') + '</button>' +
           (inn ? '<button type="button" class="btn ghost" id="leave">Не участвую</button>' : '') + '</form>';
       } else if (p && shown !== me.id) {
@@ -204,6 +204,8 @@
     });
     on('#join', 'submit', function (e) {
       e.preventDefault(); var had = Store.get('santaIn', me.id);
+      // Пожелание обязательно: без него Санте приходится гадать.
+      if (!e.target.wish.value.trim()) { UI.toast('Напиши, что хочешь получить: так Санте будет проще выбрать подарок'); e.target.wish.focus(); return; }
       Store.put('santaIn', { id: me.id, wish: e.target.wish.value.trim(), at: now() });
       UI.toast(had ? 'Пожелание сохранено' : 'Ты в игре! После жеребьёвки узнаешь, кому даришь.'); App.show();
     });
