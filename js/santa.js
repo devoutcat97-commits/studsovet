@@ -50,8 +50,12 @@
     var n = players().length;
     return row(inn ? 'Ты в игре' : 'Тайный Санта', (inn ? 'Ждём жеребьёвку · ' : 'Нажми «Участвую» · ') + n + ' ' + UI.plural(n, 'участник', 'участника', 'участников'));
   }
+  // Цветной подарок для карточки: красная коробка, золотая лента и бант.
+  var GIFT = '<svg viewBox="0 0 32 32"><rect x="6" y="15" width="20" height="13" rx="2" fill="#C8262C"/><rect x="16" y="15" width="10" height="13" rx="2" fill="#A81E23"/>' +
+    '<rect x="4.5" y="11" width="23" height="5.5" rx="1.6" fill="#E3393F"/><rect x="14" y="11" width="4" height="17" fill="#F6BC25"/><rect x="14" y="16.5" width="4" height="1.4" fill="#C98E0F"/>' +
+    '<path d="M16 11C12.5 4.5 6.5 6 8.6 9.6 9.8 11.6 13 11.3 16 11ZM16 11C19.5 4.5 25.5 6 23.4 9.6 22.2 11.6 19 11.3 16 11Z" fill="#FFD45C" stroke="#C98E0F" stroke-width=".9"/><circle cx="16" cy="11" r="2" fill="#E9A916"/></svg>';
   function row(title, sub, hot) {
-    return '<div class="card santa-c"><button class="row" data-go="santa"><span class="gift" aria-hidden="true"><svg class="i"><use href="#gift"/></svg></span>' +
+    return '<div class="card santa-c"><button class="row" data-go="santa"><span class="gift" aria-hidden="true">' + GIFT + '</span>' +
       '<span style="flex:1;text-align:left"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' +
       (hot ? '<span class="tag gold">Новое</span>' : '<svg class="i"><use href="#next"/></svg>') + '</button></div>';
   }
@@ -87,7 +91,7 @@
   function hero(c) {
     var days = c && c.date ? Math.round((new Date(c.date + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5) : null;
     return '<header class="shero"><div class="shtop"><button class="ib hb" data-go="more" aria-label="Назад"><svg class="i"><use href="#back"/></svg></button></div>' +
-      '<p class="skick">Новый год в студсовете</p><h1 class="stitle">Тайный <em>Санта</em></h1>' +
+      '<h1 class="stitle">Тайный <em>Санта</em></h1>' +
       (c && info(c) ? '<p class="ssub">' + esc(info(c)) + '</p>' : '<p class="ssub">Дарим подарки друг другу — анонимно</p>') +
       (days > 0 ? '<div class="scount"><b class="num">' + days + '</b><span>' + UI.plural(days, 'день', 'дня', 'дней') + ' до обмена<br>подарками</span></div>'
         : days === 0 ? '<div class="scount"><b><svg class="i"><use href="#gift"/></svg></b><span>Сегодня<br>обмен подарками!</span></div>' : '') + '</header>';

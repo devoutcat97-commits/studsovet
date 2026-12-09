@@ -31,10 +31,14 @@
 @keyframes swing{0%,100%{transform:rotate(6deg)}50%{transform:rotate(-6deg)}}
 .orn.hit,.tb.hit{animation:swinghit 1.5s ease-out}
 @keyframes swinghit{0%{transform:rotate(0)}14%{transform:rotate(30deg)}34%{transform:rotate(-22deg)}54%{transform:rotate(13deg)}74%{transform:rotate(-6deg)}100%{transform:rotate(0)}}
-.nyhero>.drift{position:absolute;left:0;right:0;bottom:-1px;height:22px;z-index:1;cursor:pointer;animation:driftin 1.4s var(--ease) both}
+.nyhero>.drift{position:absolute;left:0;right:0;bottom:-1px;height:30px;z-index:1;cursor:pointer;animation:driftin 1.4s var(--ease) both}
 .drift svg{display:block;width:100%;height:100%}
-.drift path{fill:#fff}
-[data-theme=dark] .drift path,[data-theme=dark] .cap path{fill:#E9E3DF}
+/* Сугроб переходит в фон страницы: передний слой цвета фона, задний — снег с холодной тенью */
+.drift path{fill:var(--bg)}
+.drift .sh{fill:#FFFFFF;stroke:#C6D3E6;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.cap path{fill:#FFFFFF}
+.cap .sh{fill:#C9D6E8}
+[data-theme=dark] .drift .sh{fill:#D9DFE8}
 .drift.gone{transform:translateY(100%);opacity:0;transition:transform .45s var(--ease),opacity .45s}
 @keyframes driftin{from{transform:translateY(100%)}}
 
@@ -48,20 +52,25 @@ body[data-ny] .dayhero{padding-bottom:38px}
 
 /* Снег на карточках — касание или движение пальцем смахивает его */
 .capped{position:relative;overflow:visible}
-.cap{position:absolute;left:12px;right:12px;top:-9px;height:16px;z-index:2;cursor:pointer;filter:drop-shadow(0 2px 2px rgba(31,26,25,.14));animation:capin 1s var(--ease) both}
+.cap{position:absolute;left:2px;right:2px;top:-11px;height:32px;z-index:2;cursor:pointer;filter:drop-shadow(0 2px 3px rgba(31,26,25,.12));animation:capin 1s var(--ease) both}
 .cap:after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px}
 .cap svg{display:block;width:100%;height:100%}
-.cap path{fill:#fff}
 .cap.gone{transform:translateY(-14px) scale(1.05);opacity:0;transition:transform .45s var(--ease),opacity .45s}
 @keyframes capin{from{transform:scaleY(0);transform-origin:50% 100%}}
 
 /* ---------- Тайный Санта: карточка на «Сводке» ---------- */
-.santa-c{position:relative;background:linear-gradient(135deg,#A82227,#6E1316);border:0;color:#fff}
-.santa-c:after{content:"";position:absolute;right:58px;top:0;bottom:0;width:12px;background:linear-gradient(#F6BC25,#C98E0F);opacity:.35;pointer-events:none}
-.santa-c .row{border:0;color:#fff;position:relative;z-index:1}
-.santa-c b{color:#FFE08A;font-size:17px}
-.santa-c small{color:rgba(255,255,255,.85)}
-.santa-c .gift{background:#F6BC25;color:#6E1316;animation:wobble 3s ease-in-out infinite}
+.santa-c{position:relative;border:0;color:#fff;transition:transform .2s var(--ease),box-shadow .2s;
+  background:radial-gradient(4px 4px at 78% 22%,rgba(255,224,138,.9),transparent),radial-gradient(3px 3px at 88% 70%,rgba(255,255,255,.7),transparent),radial-gradient(3px 3px at 64% 80%,rgba(255,224,138,.6),transparent),
+  radial-gradient(120% 140% at 0 0,#C02A30 0,transparent 55%),linear-gradient(135deg,#A01F24,#64101A);box-shadow:0 10px 24px -12px rgba(100,16,26,.75)}
+.santa-c .row,.santa-c button.row:hover{border:0;color:#fff;background:none;position:relative;z-index:1;padding:14px 0;gap:14px}
+@media (hover:hover){.santa-c:hover{transform:translateY(-1px);box-shadow:0 14px 28px -12px rgba(100,16,26,.85)}}
+.santa-c:active{transform:scale(.985)}
+.santa-c b{display:block;color:#FFE08A;font-size:17px}
+.santa-c small{display:block;margin-top:2px;color:rgba(255,255,255,.88)}
+.santa-c .row>.i{color:rgba(255,224,138,.9)}
+.santa-c .gift{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;
+  background:radial-gradient(circle at 35% 28%,#FFFDF5,#F5DE9F);box-shadow:0 0 0 2px rgba(246,188,37,.55),0 6px 12px -4px rgba(0,0,0,.4);animation:wobble 3s ease-in-out infinite}
+.santa-c .gift svg{width:32px;height:32px}
 .santa-c .tag.gold{box-shadow:0 0 0 2px rgba(255,255,255,.4)}
 @keyframes wobble{0%,68%,100%{transform:rotate(0)}73%{transform:rotate(-12deg)}78%{transform:rotate(10deg)}84%{transform:rotate(-6deg)}90%{transform:rotate(3deg)}}
 
@@ -71,8 +80,8 @@ body[data-ny] .dayhero{padding-bottom:38px}
   background:radial-gradient(110% 80% at 90% 0,#C62B30 0,transparent 60%),radial-gradient(80% 70% at 0 100%,rgba(30,122,60,.35) 0,transparent 65%),linear-gradient(165deg,#9E1C20,#560D10)}
 .shero>.shtop,.shero>p,.shero>h1,.shero>.scount{position:relative;z-index:2}
 .shero .hb{color:#fff;background:rgba(255,255,255,.14)}
-.skick{margin-top:62px;font-size:14px;font-weight:600;color:#FFE08A}
-.stitle{margin-top:4px;font-size:46px;line-height:.98;font-weight:700;letter-spacing:-.03em;animation:nypop .8s var(--ease) both}
+
+.stitle{margin-top:70px;font-size:46px;line-height:.98;font-weight:700;letter-spacing:-.03em;animation:nypop .8s var(--ease) both}
 .stitle em{display:block;font-style:normal;color:#F6BC25;text-shadow:0 0 30px rgba(246,188,37,.45)}
 .ssub{margin-top:12px;font-size:16px;color:rgba(255,255,255,.9)}
 .scount{display:inline-flex;align-items:center;gap:12px;margin-top:16px;padding:10px 16px 10px 12px;border-radius:16px;background:rgba(0,0,0,.2);border:1px solid rgba(246,188,37,.4)}
@@ -84,9 +93,12 @@ body[data-ny] .dayhero{padding-bottom:38px}
 .santa-scr .sgift h2{justify-content:center}
 .santa-scr .card h2 .i{width:20px;height:20px;margin-right:8px;color:var(--brand-text);vertical-align:-3px}
 
-.btn.gold{display:flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(180deg,#F9CB4C,#E2A614);color:#3A2500;font-weight:700;box-shadow:0 6px 16px -6px rgba(226,166,20,.7)}
-.btn.gold .i{width:20px;height:20px}
-.btn.gold:disabled{opacity:.5;box-shadow:none}
+.btn.gold{display:flex;align-items:center;justify-content:center;gap:8px;color:#fff;font-weight:600;
+  background:linear-gradient(180deg,#B5272C,#8A161B);box-shadow:inset 0 0 0 1px rgba(246,188,37,.45),inset 0 1px 0 rgba(255,255,255,.18),0 8px 18px -8px rgba(138,22,27,.7);transition:transform .15s var(--ease),filter .2s}
+.btn.gold:active{transform:scale(.98)}
+.btn.gold .i{width:20px;height:20px;color:#FFD45C}
+.btn.gold:disabled{background:var(--line);color:var(--text-2);box-shadow:none}
+.drawshow .btn.gold{background:linear-gradient(180deg,#FFD45C,#E9A916);color:#3A2500;box-shadow:0 8px 22px -8px rgba(246,188,37,.8)}
 
 /* Ёлка с игрушками-участниками */
 .stree{padding:18px 12px 16px;text-align:center;background:radial-gradient(80% 55% at 50% 35%,#FFF3D6,var(--surface) 72%)}

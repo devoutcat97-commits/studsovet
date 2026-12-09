@@ -73,16 +73,20 @@
     }
     h.insertAdjacentHTML('afterbegin', '<div class="nysnow" aria-hidden="true">' + flakes + '</div>' +
       '<div class="nygar" aria-hidden="true"><svg viewBox="0 0 100 16" preserveAspectRatio="none"><path d="M0 0Q50 26 100 0"/></svg>' + items + '</div>' +
-      (snowOn() && !swept('drift-' + key) ? '<div class="drift" data-sweep="drift-' + key + '" aria-hidden="true"><svg viewBox="0 0 400 24" preserveAspectRatio="none"><path d="M0 24V14Q20 4 44 11T92 9T140 13T196 7T252 12T300 8T352 12T400 9V24Z"/></svg></div>' : ''));
+      (snowOn() && !swept('drift-' + key) ? '<div class="drift" data-sweep="drift-' + key + '" aria-hidden="true"><svg viewBox="0 0 400 34" preserveAspectRatio="none">' +
+        '<path class="sh" d="M0 34V15C22 5 48 6 70 13C98 1 140 1 166 11C196 3 228 5 250 13C282 -1 326 1 352 11C372 5 390 7 400 9V34Z"/>' +
+        '<path d="M0 34V22C28 11 58 12 84 20C112 8 150 7 178 18C206 10 236 11 262 20C292 7 334 8 360 18C376 13 392 14 400 16V34Z"/></svg></div>' : ''));
     h.classList.add('nyhero');
   }
 
-  // Снежные шапки на карточках «Сводки».
-  var CAP = '<svg viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M4 20Q0 9 12 8Q20 2 34 6Q46 0 60 5Q72 1 86 6Q100 0 114 5Q128 1 140 6Q154 0 168 5Q182 2 190 8Q200 9 196 20Z"/></svg>';
+  // Снежная шапка с сосульками на карточке Санты.
+  var CAP_D = 'M2 22C0 14 6 8 16 8C22 3 36 1 48 5C60 0 80 0 94 4C108 -1 128 0 142 4C156 0 176 0 190 4C204 -1 226 0 240 4C254 0 272 1 284 5C296 3 308 6 314 10C324 12 330 16 328 22C327 25 323 25 322 21L320 16C300 17 290 16 280 16C276 16 275 18 275 21C275 27 268 27 268 21C268 18 266 16 262 16L200 17C196 17 195 19 195 22C195 25 190 25 190 22C190 19 188 17 184 17L120 17C116 17 115 20 115 25C115 31 109 31 109 25C109 20 108 17 104 17L60 16C56 16 55 18 55 20C55 23 51 23 51 20C51 18 49 16 46 16L12 16C8 17 7 20 7 22C7 25 3 25 2 22Z';
+  var CAP = '<svg viewBox="0 0 330 32" preserveAspectRatio="none"><path class="sh" transform="translate(0 1.8)" d="' + CAP_D + '"/><path d="' + CAP_D + '"/></svg>';
   function caps(root) {
     if (!snowOn()) return;
-    root.querySelectorAll('.home > .card').forEach(function (c, i) {
-      if (i > 3 || c.querySelector('.cap') || swept('cap-' + i)) return;
+    // Только на бордовой карточке Санты: белый снег на белой карточке не читается.
+    root.querySelectorAll('.home > .santa-c').forEach(function (c, i) {
+      if (c.querySelector('.cap') || swept('cap-' + i)) return;
       c.classList.add('capped');
       c.insertAdjacentHTML('afterbegin', '<div class="cap" data-sweep="cap-' + i + '" aria-hidden="true">' + CAP + '</div>');
     });
