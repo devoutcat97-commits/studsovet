@@ -212,3 +212,6 @@ body[data-ny] .nyc{animation:tilein .7s .25s var(--ease) both}
 @media (prefers-reduced-motion:reduce){
   .nyc:after,.scount:after,.santa-c .row:after,.stitle em:after,.stree:before,.sbody>.card,body[data-ny] .dayhero .hstats button,body[data-ny] .nyc{animation:none!important}
 }
+
+/* Снег на плитках шапки «Сводки»: та же шапка с сосульками, только ниже */
+.hstats .cap.tcapx{grid-area:auto;display:block;top:-7px;height:20px;width:calc(100% - 8px)}

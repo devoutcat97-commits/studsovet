@@ -84,13 +84,20 @@
   var CAP = '<svg viewBox="0 0 330 32" preserveAspectRatio="none"><path class="sh" transform="translate(0 1.8)" d="' + CAP_D + '"/><path d="' + CAP_D + '"/></svg>';
   function caps(root) {
     if (!snowOn()) return;
-    // Только на бордовой карточке Санты: белый снег на белой карточке не читается.
+    // На бордовой карточке Санты: белый снег на белой карточке не читается.
     root.querySelectorAll('.home > .santa-c').forEach(function (c, i) {
       if (c.querySelector('.cap') || swept('cap-' + i)) return;
       c.classList.add('capped');
       c.insertAdjacentHTML('afterbegin', '<div class="cap" data-sweep="cap-' + i + '" aria-hidden="true">' + CAP + '</div>');
+    });    // И на плитках бордовой шапки — там снег тоже хорошо виден.
+    root.querySelectorAll('.dayhero .hstats button').forEach(function (b, i) {
+      if (b.querySelector('.cap') || swept('tile-' + i)) return;
+      b.classList.add('capped');
+      b.insertAdjacentHTML('afterbegin', '<span class="cap tcapx" data-sweep="tile-' + i + '" aria-hidden="true">' + CAP + '</span>');
     });
   }
+  // Касание снега на плитке только смахивает его, а не открывает раздел.
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.cap')) { e.preventDefault(); e.stopPropagation(); } }, true);
 
   // Отсчёт до Нового года: дни, а 31 декабря — часы, минуты и секунды. Ровно в полночь — салют.
   var tick = null;
