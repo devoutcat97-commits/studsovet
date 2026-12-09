@@ -185,7 +185,7 @@
     return {
       done: function () {
         clearInterval(mix); o.classList.add('boom');
-        o.querySelector('.dsring').insertAdjacentHTML('beforeend', '<svg class="i dsgift" aria-hidden="true"><use href="#gift"/></svg>');
+        o.querySelector('.dsring').insertAdjacentHTML('beforeend', '<span class="dsgift" aria-hidden="true">' + GIFT + '</span>');
         if (window.Winter) { Winter.confetti(innerWidth / 2, innerHeight / 2 - 40, 70, 180); setTimeout(function () { Winter.confetti(innerWidth / 2, innerHeight / 2 - 40, 50, 140); }, 350); }
         o.querySelector('.dst').innerHTML = '<b>Пары готовы!</b>Каждый уже может открыть свой подарок. Кто кому дарит, не знает никто, даже ты.<button class="btn gold">Ура!</button>';
         o.querySelector('.btn').addEventListener('click', function () { o.classList.add('out'); setTimeout(o.remove.bind(o), 400); });
