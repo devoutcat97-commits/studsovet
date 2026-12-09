@@ -8,6 +8,7 @@
   var KEY = 'ss:data:v1';
   var listeners = new Set();
   var remote = null;
+  var loaded = {}; // какие коллекции облако уже прислало хотя бы раз
   var data = load();
 
   function load() {
@@ -61,11 +62,13 @@
     // Облако: подключить запись наружу и стереть демо-данные из памяти.
     attach: function (r) { remote = r; data = { _settings: col('_settings') }; },
     isCloud: function () { return !!remote; },
+    // Пустой список до первой загрузки ещё не значит «пусто»: экран, где от этого зависят кнопки, сначала ждёт.
+    ready: function (name) { return !remote || !!loaded[name]; },
     // Облако присылает свежий снимок коллекции.
     load: function (name, docs) {
       var c = {};
       docs.forEach(function (d) { c[d.id] = d; });
-      data[name] = c;
+      data[name] = c; loaded[name] = true;
       notify();
     },
     onChange: function (fn) { listeners.add(fn); return function () { listeners.delete(fn); }; }

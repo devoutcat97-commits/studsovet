@@ -12,7 +12,7 @@
   var state = cfg ? 'loading' : 'demo';
 
   // Коллекции, которые видит любой одобренный участник; заявки — только руководство.
-  var COLS = ['members', 'events', 'tasks', 'comments', 'templates', 'announcements', 'reads', 'proposals', 'files', 'covers', 'going', 'avatars'];
+  var COLS = ['members', 'events', 'tasks', 'comments', 'templates', 'announcements', 'reads', 'proposals', 'files', 'covers', 'going', 'avatars', 'santa', 'santaIn', 'santaQ'];
   // Бесплатный лимит базы — 50 000 чтений в сутки, а каждое открытие приложения перечитывает всё, что на него подписано.
   // Поэтому грузим только нужное сейчас: открытые и свежие задачи, мероприятия за 2 месяца и будущие, объявления и отметки
   // за учебный год. Комментарии, файлы и обложки — когда открыли задачу или мероприятие; старое — по запросу (Cloud.fetch).
@@ -28,7 +28,9 @@
       announcements: { year: c('announcements').where('at', '>=', y) },
       reads: { year: c('reads').where('at', '>=', y) },
       going: { now: c('going').where('at', '>=', iso(now - 120 * DAY)) },
-      proposals: { open: c('proposals').where('status', '==', 'pending'), mine: c('proposals').where('authorUid', '==', uid) }
+      proposals: { open: c('proposals').where('status', '==', 'pending'), mine: c('proposals').where('authorUid', '==', uid) },
+      // Тайный Санта: вопросы мне; вопросы моему подопечному Santa подписывает сам, когда узнает пару.
+      santa: { all: c('santa') }, santaIn: { all: c('santaIn') }, santaQ: { mine: c('santaQ').where('to', '==', uid) }
     };
     if (Units.isTop(m)) q.requests = { all: c('requests') };
     if (Units.seesBrief(m)) { q.leads = { year: c('leads').where('at', '>=', y) }; q.subs = { all: c('subs') }; }
@@ -63,8 +65,8 @@
     return (needs[name + ':' + key] = make(db).get().then(function (snap) { feed(name, key, take(name, snap.docs)); })
       .catch(function (e) { delete needs[name + ':' + key]; throw e; }));
   }
-  // pushTokens читаем только свой документ (правила не дают чужие).
-  var OWN = ['pushTokens'];
+  // pushTokens и пару Тайного Санты читаем только свой документ (правила не дают чужие).
+  var OWN = ['pushTokens', 'santaPair'];
 
   function loadScript(src) {
     return new Promise(function (ok, fail) {
@@ -220,6 +222,12 @@
       });
     },
     human: human,
+    // Несколько записей разом: всё или ничего. Идёт мимо Store — так чужие пары Санты не оседают в памяти телефона.
+    batch: function (ops) {
+      var b = db.batch();
+      ops.forEach(function (o) { b.set(db.collection(o.col).doc(o.id), o.data); });
+      return b.commit();
+    },
     need: need, fetch: fetch, yearStart: yearStart
   };
 

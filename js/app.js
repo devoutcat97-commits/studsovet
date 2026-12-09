@@ -165,6 +165,7 @@
         (Units.canApprovePeople(m) ? '<button class="row" data-go="people"><svg class="i"><use href="#users"/></svg><span style="flex:1"><b>Люди и заявки</b></span>' +
           (Store.list('requests').length ? '<span class="tag info">' + Store.list('requests').length + ' нов.</span>' : '<svg class="i"><use href="#next"/></svg>') + '</button>' : '') +
         '<button class="row" data-go="team"><svg class="i"><use href="#users"/></svg><span style="flex:1"><b>Состав</b><small>Руководство, отделы и активы</small></span><svg class="i"><use href="#next"/></svg></button>' +
+        (window.Santa && (Store.get('santa', 'cfg') || (window.Winter && Winter.season())) ? '<button class="row" data-go="santa"><svg class="i"><use href="#gift"/></svg><span style="flex:1"><b>Тайный Санта</b><small>Подарки друг другу к Новому году</small></span><svg class="i"><use href="#next"/></svg></button>' : '') +
         (window.Push ? '<div class="row"><svg class="i"><use href="#mega"/></svg><span style="flex:1"><b>Уведомления</b><small id="pushst">' + UI.esc(Push.status()) + '</small></span>' +
           '<button class="toggle" role="switch" id="pushsw" aria-label="Уведомления" aria-checked="' + Push.enabled() + '"></button></div>' +
           (Push.enabled() ? '<button class="row link" id="pushkinds"><svg class="i"><use href="#settings"/></svg>Какие уведомления присылать</button>' : '') +
@@ -175,6 +176,8 @@
         (m.isAdmin ? '<button class="row" data-go="bugs"><svg class="i"><use href="#bug"/></svg><span style="flex:1"><b>Отчёты об ошибках</b></span>' +
           (Store.list('bugs').filter(function (b) { return b.status !== 'done'; }).length ? '<span class="tag late">' + Store.list('bugs').filter(function (b) { return b.status !== 'done'; }).length + '</span>' : '<svg class="i"><use href="#next"/></svg>') + '</button>' : '') +
         '<button class="row" data-go="projector"><svg class="i"><use href="#screen"/></svg><span style="flex:1"><b>Режим проектора</b><small>Сводка крупно на весь экран для собраний</small></span><svg class="i"><use href="#next"/></svg></button>' +
+        (window.Winter && Winter.season() ? '<div class="row"><svg class="i"><use href="#snow"/></svg><span style="flex:1"><b>Снег</b><small>До 10 января</small></span>' +
+          '<button class="toggle" role="switch" id="snowsw" aria-label="Снег" aria-checked="' + Winter.snowOn() + '"></button></div>' : '') +
         '<div class="row"><svg class="i"><use href="#moon"/></svg><span style="flex:1"><b>Тёмная тема</b></span>' +
         '<button class="toggle" role="switch" aria-label="Тёмная тема" aria-checked="' + (document.documentElement.dataset.theme === 'dark') + '"></button></div>' +
         '<button class="row" data-news><svg class="i"><use href="#bulb"/></svg><span style="flex:1"><b>Что нового</b><small>Версия ' + (window.Update ? Update.version : '') + '</small></span><svg class="i"><use href="#next"/></svg></button>' +
@@ -206,6 +209,8 @@
         this.setAttribute('aria-checked', dark);
         setTheme(dark ? 'dark' : 'light');
       });
+      var sn = el.querySelector('#snowsw');
+      if (sn) sn.addEventListener('click', function () { var on = this.getAttribute('aria-checked') !== 'true'; this.setAttribute('aria-checked', on); Winter.set(on); });
       var as = el.querySelector('#as');
       if (as) as.addEventListener('change', function () { Store.setting('me', this.value); show(); });
       var out = el.querySelector('#logout');

@@ -82,6 +82,7 @@
           .concat(evs.filter(function (e) { return UI.daysBetween(now, new Date(e.date)) === 0; }).map(function (e) { return { d: new Date(e.date), e: e }; }))
           .sort(function (a, b) { return a.d - b.d; });
         var rest = late.filter(function (t) { return t !== focus; });
+        if (window.Santa) html += Santa.card(me);
         html += onboarding(me);
         html += '<div class="card"><h2>Сегодня</h2>' + (rest.length ? '<button class="lag lagb" data-go="tasks"><svg class="i"><use href="#alert"/></svg><span style="flex:1">Ещё ' + rest.length + ' ' + UI.plural(rest.length, 'просроченная', 'просроченные', 'просроченных') + '<small>' + esc(rest.map(function (t) { return t.title; }).join(', ')) + '</small></span><svg class="i"><use href="#next"/></svg></button>' : '') +
           (items.map(function (x) {

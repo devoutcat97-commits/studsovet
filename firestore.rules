@@ -166,5 +166,42 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if false;
     }
+
+    // Тайный Санта. santa/cfg — бюджет, дата обмена, прошла ли жеребьёвка; round — метка жеребьёвки,
+    // по ней старые пары и вопросы после перезапуска перестают действовать.
+    function santaCfg() { return /databases/$(db)/documents/santa/cfg; }
+    function santaOpen() { return exists(santaCfg()) && get(santaCfg()).data.get('drawn', false) == false; }
+    function myPair() { return /databases/$(db)/documents/santaPair/$(request.auth.uid); }
+    function giverOf(d) { return exists(myPair()) && get(myPair()).data.to == d.to && get(myPair()).data.round == d.round; }
+    match /santa/{id} {
+      allow read: if isMember();
+      allow write: if isTop() && id == 'cfg';
+    }
+    // Участие и пожелание: каждый за себя и только до жеребьёвки; руководство убирает всё, когда Санта закончен.
+    match /santaIn/{uid} {
+      allow read: if isMember();
+      allow create, update: if self(uid) && isMember() && santaOpen()
+        && request.resource.data.keys().hasOnly(['wish', 'at'])
+        && request.resource.data.wish is string && request.resource.data.wish.size() <= 500;
+      allow delete: if (self(uid) && isMember() && santaOpen()) || isTop();
+    }
+    // Кто кому дарит: читает только сам даритель — даже тот, кто проводил жеребьёвку, чужие пары не видит.
+    match /santaPair/{uid} {
+      allow read: if self(uid) && isMember();
+      allow create, update: if isTop() && request.resource.data.keys().hasOnly(['to', 'round'])
+        && request.resource.data.to is string && request.resource.data.to != uid;
+      allow delete: if isTop();
+    }
+    // Анонимный вопрос подопечному: автора в документе нет, правило узнаёт Санту по его паре.
+    match /santaQ/{id} {
+      allow read: if isMember() && (resource.data.to == request.auth.uid || giverOf(resource.data));
+      allow create: if isMember() && giverOf(request.resource.data)
+        && get(santaCfg()).data.get('round', null) == request.resource.data.round
+        && request.resource.data.keys().hasOnly(['to', 'round', 'text', 'at'])
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500;
+      // Ответить может только тот, кого спросили.
+      allow update: if isMember() && resource.data.to == request.auth.uid && onlyChanged(['answer', 'answeredAt'])
+        && request.resource.data.answer is string && request.resource.data.answer.size() <= 500;
+    }
   }
 }
