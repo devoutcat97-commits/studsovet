@@ -20,6 +20,10 @@ service cloud.firestore {
       return eid is string && exists(/databases/$(db)/documents/events/$(eid))
         && get(/databases/$(db)/documents/events/$(eid)).data.ownerUid == request.auth.uid;
     }
+    // Видимость мероприятий и их задач: vis = 'all' — весь студсовет, иначе id подразделения: только оно и руководство.
+    // Старые записи без vis видит только руководство (их переносит приложение руководителя).
+    function inUnit(u) { return isMember() && me().get('positions', []).hasAny([{'unitId': u, 'post': 'head'}, {'unitId': u, 'post': 'deputy'}, {'unitId': u, 'post': 'member'}]); }
+    function seesVis(d) { return isTop() || isSecretary() || d.get('vis', '') == 'all' || (d.get('vis', '') != '' && inUnit(d.get('vis', ''))); }
     function onlyChanged(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
 
     // Заявка на вступление: каждый пишет только свою и только один раз.
@@ -42,9 +46,15 @@ service cloud.firestore {
     }
 
     match /events/{id} {
-      allow read: if isMember();
-      allow create: if manages(request.resource.data.unitId);
-      allow update: if manages(resource.data.unitId) || resource.data.ownerUid == request.auth.uid;
+      // Для всех сразу — только руководство; отдел просит (wantAll), открывает руководство.
+      function visOk() {
+        let v = request.resource.data.get('vis', '');
+        return v == request.resource.data.unitId || (v == 'all' && (isTop() || isSecretary() || request.resource.data.unitId == 'lead' || (resource != null && resource.data.get('vis', '') == 'all')));
+      }
+      // Ответственный видит своё мероприятие, даже если он из другого подразделения (например, автор одобренного предложения).
+      allow read: if isMember() && (seesVis(resource.data) || resource.data.get('ownerUid', '') == request.auth.uid);
+      allow create: if manages(request.resource.data.unitId) && visOk();
+      allow update: if (manages(resource.data.unitId) || resource.data.ownerUid == request.auth.uid) && visOk();
       allow delete: if manages(resource.data.unitId);
     }
 
@@ -69,7 +79,7 @@ service cloud.firestore {
     }
 
     match /tasks/{id} {
-      allow read: if isMember();
+      allow read: if isMember() && (seesVis(resource.data) || request.auth.uid in resource.data.get('assignees', []));
       // Личная задача: любой участник ставит её только себе.
       function personalOwn(d) { return d.get('personal', false) == true && d.createdBy == request.auth.uid && d.assignees == [request.auth.uid] && d.assigneeUid == request.auth.uid; }
       allow create: if manages(request.resource.data.unitId) || ownsEvent(request.resource.data.get('eventId', null))

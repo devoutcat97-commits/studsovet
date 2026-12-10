@@ -32,6 +32,19 @@
       // Тайный Санта: вопросы мне; вопросы моему подопечному Santa подписывает сам, когда узнает пару.
       santa: { all: c('santa') }, santaIn: { all: c('santaIn') }, santaQ: { mine: c('santaQ').where('to', '==', uid) }
     };
+    // Не руководство: правила пускают только к мероприятиям «для всех» и своего подразделения,
+    // а запрос без такого фильтра база отклонит целиком. Поэтому каждый запрос — отдельно на каждую видимость.
+    if (!Units.seesAll(m)) {
+      var vis = ['all'].concat(Units.myUnits(m));
+      ['events', 'tasks'].forEach(function (n) {
+        var src = q[n], out = {};
+        Object.keys(src).forEach(function (k) { vis.forEach(function (v) { out[k + ':' + v] = src[k].where('vis', '==', v); }); });
+        q[n] = out;
+      });
+      // Свои мероприятия и задачи из чужого подразделения (ответственный или исполнитель из другого отдела).
+      q.events.own = c('events').where('ownerUid', '==', uid);
+      q.tasks.mine = c('tasks').where('assignees', 'array-contains', uid);
+    }
     if (Units.isTop(m)) q.requests = { all: c('requests') };
     if (Units.seesBrief(m)) { q.leads = { year: c('leads').where('at', '>=', y) }; q.subs = { all: c('subs') }; }
     if (m.isAdmin) q.bugs = { all: c('bugs') };
@@ -62,7 +75,11 @@
   function fetch(name, key, make) {
     if (!db || state !== 'in') return Promise.resolve();
     if (needs[name + ':' + key]) return needs[name + ':' + key];
-    return (needs[name + ':' + key] = make(db).get().then(function (snap) { feed(name, key, take(name, snap.docs)); })
+    // Не руководству — по видимостям, как в queries(); «мои задачи» правила пускают и без этого.
+    var m = Store.get('members', auth.currentUser.uid), scoped = m && !Units.seesAll(m) && (name === 'events' || (name === 'tasks' && key !== 'mydone2'));
+    var job = scoped ? Promise.all(['all'].concat(Units.myUnits(m)).map(function (v) { return make(db).where('vis', '==', v).get(); }))
+      .then(function (snaps) { return { docs: [].concat.apply([], snaps.map(function (x) { return x.docs; })) }; }) : make(db).get();
+    return (needs[name + ':' + key] = job.then(function (snap) { feed(name, key, take(name, snap.docs)); })
       .catch(function (e) { delete needs[name + ':' + key]; throw e; }));
   }
   // pushTokens и пару Тайного Санты читаем только свой документ (правила не дают чужие).
@@ -79,6 +96,30 @@
   function sync(m) {
     stopSync();
     var q = queries(m);
+    // Перенос старых записей на видимость (один раз): делает телефон руководства. Читаем всю коллекцию,
+    // а не только загруженное: иначе мероприятия старше двух месяцев пропали бы из отчётов отделов.
+    if (Units.seesAll(m) && localStorage.getItem('ss-vis1') !== 'done') setTimeout(function () {
+      if (state !== 'in') return;
+      var owner = function (uid) { var o = Store.get('members', uid); return o && Units.seesAll(o); };
+      db.collection('events').get().then(function (es) {
+        var vis = {}, jobs = [];
+        es.docs.forEach(function (d) {
+          var e = d.data(), v = e.vis !== undefined ? e.vis : e.unitId === 'lead' || owner(e.ownerUid) ? 'all' : e.unitId;
+          vis[d.id] = v;
+          if (e.vis === undefined) jobs.push(d.ref.update({ vis: v }));
+        });
+        return db.collection('tasks').get().then(function (ts) {
+          ts.docs.forEach(function (d) {
+            var t = d.data(), ch = {};
+            if (t.vis === undefined) ch.vis = t.eventId && vis[t.eventId] ? vis[t.eventId] : 'all';
+            // Исполнителя видно правилам только в списке assignees: старые задачи хранили одного assigneeUid.
+            if (!t.assignees && t.assigneeUid) ch.assignees = [t.assigneeUid];
+            if (Object.keys(ch).length) jobs.push(d.ref.update(ch));
+          });
+          return Promise.all(jobs);
+        });
+      }).then(function () { localStorage.setItem('ss-vis1', 'done'); }).catch(function (e) { console.warn('vis', e.code || e); });
+    }, 8000);
     Object.keys(q).forEach(function (name) { Object.keys(q[name]).forEach(function (k) { listen(name, k, q[name][k]); }); });
     OWN.forEach(function (name) {
       unsubs.push(db.collection(name).doc(auth.currentUser.uid).onSnapshot(function (d) {
@@ -127,7 +168,7 @@
       base['members/' + d.id] = JSON.stringify(d.data());
       Store.load('members', [m].concat(Store.list('members').filter(function (x) { return x.id !== m.id; })));
       // Новая роль открывает закрытые разделы (сдачи, «Руководителям»): переподписываемся без перезахода.
-      var scope = [Units.isTop(m), Units.seesBrief(m), !!m.isAdmin].join();
+      var scope = [Units.isTop(m), Units.seesBrief(m), !!m.isAdmin, Units.seesAll(m), Units.myUnits(m).join('+')].join();
       if (state !== 'in' || scope !== lastScope) sync(m);
       lastScope = scope;
       if (state !== 'in') setTimeout(function () { if (window.Push) Push.refresh(); }, 5000);
@@ -140,6 +181,12 @@
     Store.attach({
       // Поле id храним в имени документа, внутри не дублируем.
       write: function (name, rec) {
+        // Новое мероприятие или задача без явной видимости: мероприятие — по правилу по умолчанию, задача — как её мероприятие.
+        if ((name === 'events' || name === 'tasks') && rec.vis === undefined && !base[name + '/' + rec.id]) {
+          var ev = name === 'tasks' && rec.eventId ? Store.get('events', rec.eventId) : null, me = Store.get('members', auth.currentUser.uid);
+          rec.vis = name === 'events' ? Units.defaultVis(me || {}, rec.unitId) : ev ? ev.vis || 'all' : 'all';
+        }
+        if (name === 'tasks' && !base[name + '/' + rec.id] && !rec.assignees && rec.assigneeUid) rec.assignees = [rec.assigneeUid];
         var copy = Object.assign({}, rec); delete copy.id;
         // Пишем только изменённые поля: иначе правка одного человека затирала бы правку другого,
         // а отметка, сделанная без сети, отклонялась бы, если запись за это время изменили.

@@ -74,10 +74,17 @@
   function canBrief(m) { return isTop(m) || isSecretary(m); }
   function isHead(m) { return active(m) && (m.positions || []).some(function (p) { return p.unitId !== 'lead' && (p.post === 'head' || p.post === 'deputy'); }); }
   function seesBrief(m) { return canBrief(m) || isHead(m); }
+  // Видимость мероприятий: vis = 'all' (весь студсовет) или id подразделения (только оно и руководство).
+  // Совпадает с firestore.rules → seesVis.
+  function seesAll(m) { return isTop(m) || isSecretary(m); }
+  function myUnits(m) { return (m.positions || []).map(function (p) { return p.unitId; }).filter(function (u, i, a) { return u !== 'lead' && a.indexOf(u) === i; }); }
+  // По умолчанию: от руководства — всем, от отдела или актива — только ему.
+  function defaultVis(m, unitId) { return seesAll(m) || unitId === 'lead' ? 'all' : unitId; }
 
   window.Units = {
     all: UNITS, posts: POSTS, color: color, unit: unit, postName: postName, title: title, derive: derive,
     isTop: isTop, canManage: canManage, canManageAny: canManageAny, canDecide: canDecide,
-    canApprovePeople: canApprovePeople, canSetAdmin: canSetAdmin, canAnnounce: canAnnounce, canBrief: canBrief, isHead: isHead, seesBrief: seesBrief
+    canApprovePeople: canApprovePeople, canSetAdmin: canSetAdmin, canAnnounce: canAnnounce, canBrief: canBrief, isHead: isHead, seesBrief: seesBrief,
+    seesAll: seesAll, myUnits: myUnits, defaultVis: defaultVis
   };
 })();

@@ -38,6 +38,8 @@
   }
 
   function canEditEvent(me, ev) { return Units.canManage(me, ev.unitId) || ev.ownerUid === me.id; }
+  // Просьба «для всех» по серии — все её встречи, ещё ждущие решения.
+  function askGroup(ev) { return Store.list('events').filter(function (e) { return e.wantAll && e.vis !== 'all' && (ev.seriesId ? e.seriesId === ev.seriesId : e.id === ev.id); }); }
   function eventTasks(id) { return Store.list('tasks').filter(function (t) { return t.eventId === id; }); }
   function progress(id) {
     var ts = eventTasks(id);
@@ -116,6 +118,13 @@
       var html = '<div class="segm vsw" role="group" aria-label="Вид"><button data-view="list" aria-pressed="' + (view === 'list') + '">Список</button><button data-view="cal" aria-pressed="' + (view === 'cal') + '">Календарь</button></div>';
       if (view === 'cal') html += calendar(all, now);
       else {
+      // Серия встреч — одна просьба: одобряют сразу всю.
+      var seen = {}, asks = Units.seesAll(me) ? upcoming.filter(function (e) { var k = e.seriesId || e.id; if (!e.wantAll || e.vis === 'all' || seen[k]) return false; return (seen[k] = true); }) : [];
+      if (asks.length) html += '<p class="group">Просят открыть для всех · ' + asks.length + '</p><div class="card">' + asks.map(function (e) {
+        var u = Units.unit(e.unitId), o = Store.get('members', e.ownerUid), n = askGroup(e).length;
+        return '<div class="row" style="flex-wrap:wrap"><span style="flex:1"><b>' + esc(e.title) + '</b><small>' + esc(u ? u.name : '') + (o ? ' · ' + esc(o.name) : '') + ' · ' + UI.longDate(new Date(e.date)) + (n > 1 ? ' · серия: ' + n + ' ' + UI.plural(n, 'встреча', 'встречи', 'встреч') : '') + '</small></span>' +
+          '<span style="display:flex;gap:8px;width:100%"><button class="btn sm" data-evok="' + e.id + '">Одобрить</button><button class="btn sm ghost" data-evno="' + e.id + '">Оставить для отдела</button></span></div>';
+      }).join('') + '</div>';
       if (mine.length) html += '<p class="group">Предложения тебе · ' + mine.length + '</p><div class="card">' + mine.map(proposalRow).join('') + '</div>';
       var month = '';
       upcoming.forEach(function (e) {
@@ -177,7 +186,7 @@
         (can ? '<label class="coverbtn"><svg class="i"><use href="#image"/></svg>' + (cover ? 'Сменить обложку' : 'Добавить обложку') + '<input type="file" accept="image/*" id="coverin" hidden></label>' : '') + '</div>' +
         '<div class="card" style="display:flex;gap:14px;align-items:center"><span class="plate big u" style="--u:' + Units.color(ev.unitId) + '"><b class="num">' + d.getDate() + '</b>' + UI.plate(ev.date).mon + '</span>' +
         '<div><h2 style="font-size:20px">' + esc(ev.title) + '</h2><small style="color:var(--text-2)">' + UI.longDate(d) + ', ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') +
-        (ev.place ? ' · ' + esc(ev.place) : '') + '<br><span class="udot" style="--u:' + Units.color(ev.unitId) + '"></span>' + esc(u ? u.name : '') + (owner ? ' · отвечает ' + esc(owner.name) : '') + '</small></div></div>' +
+        (ev.place ? ' · ' + esc(ev.place) : '') + '<br><span class="udot" style="--u:' + Units.color(ev.unitId) + '"></span>' + esc(u ? u.name : '') + ((ev.vis || 'all') === 'all' ? '' : ev.wantAll ? ' · ждёт одобрения для всех' : ' · видно только подразделению') + (owner ? ' · отвечает ' + esc(owner.name) : '') + '</small></div></div>' +
         (ev.level || ev.format || ev.responsible ? '<div class="card"><div class="meta">' +
           (ev.level ? '<svg class="i"><use href="#layers"/></svg><span>Уровень <b>' + esc(ev.level) + '</b></span>' : '') +
           (ev.format ? '<svg class="i"><use href="#users"/></svg><span>Формат участия <b>' + esc(ev.format) + '</b></span>' : '') +
@@ -288,6 +297,7 @@
           '<label class="f">Ответственный<select class="inp" name="owner">' + (gone ? opt(ev.ownerUid || '', (owner ? owner.name : '—') + ' (не в составе)', true) : '') +
           people.map(function (m) { return opt(m.id, m.name, m.id === ev.ownerUid); }).join('') + '</select></label>' : '') +
         '<label class="f">Описание <span class="hint">необязательно</span><textarea class="inp" name="idea" rows="4" maxlength="1000">' + esc(ev.idea || '') + '</textarea></label>' +
+        '<label class="consent"><input type="checkbox" name="vis"' + ((ev.vis || 'all') === 'all' || ev.wantAll ? ' checked' : '') + '> Видно всему студсовету' + (ev.wantAll ? ' <span class="hint">(ждёт одобрения)</span>' : '') + '</label>' +
         (series(ev).length ? '<label class="consent"><input type="checkbox" name="all"> Применить к следующим встречам серии (' + series(ev).length + '): название, место, время и сдвиг дня</label>' : '') +
         '<p class="hint late" id="err" hidden></p><button class="btn">Сохранить</button></form></div>');
       var f = s.querySelector('form'), box = s.querySelector('#shiftl');
@@ -305,10 +315,13 @@
         var cur = Store.get('events', id);
         if (!cur || cur.deleted) { UI.toast('Мероприятие за это время удалили.'); return App.go('events'); }
         var n = days(), unit = boss && f.unit.value !== orig.unit ? f.unit.value : cur.unitId, move = n && todo.length && f.shift.checked;
+        var open = f.vis.checked && ((cur.vis || 'all') === 'all' || Units.defaultVis(me, unit) === 'all'), vis = open ? 'all' : unit;
+        var ask = f.vis.checked && !open && !cur.wantAll; cur.wantAll = f.vis.checked && !open;
         // Сначала задачи: после смены подразделения права на них могли бы уже не действовать.
         eventTasks(id).forEach(function (t) {
           var shift = move && t.status !== 'done';
-          if (!shift && t.unitId === unit) return;
+          if (!shift && t.unitId === unit && (t.vis || 'all') === vis) return;
+          t.vis = vis;
           if (shift) { var d = new Date(t.deadline); d.setDate(d.getDate() + n); t.deadline = d.toISOString(); }
           if (t.unitId === cur.unitId) t.unitId = unit;
           Store.put('tasks', t);
@@ -318,10 +331,12 @@
         if (f.place.value.trim() !== orig.place) cur.place = f.place.value.trim();
         if (f.idea.value.trim() !== orig.idea) cur.idea = f.idea.value.trim();
         if (f.date.value !== was) cur.date = new Date(f.date.value).toISOString();
+        cur.vis = vis;
         if (boss) { cur.unitId = unit; if (f.owner.value !== orig.owner) { cur.ownerUid = f.owner.value; cur.responsible = ''; } }
         // Саму встречу не берём: она уже сдвинута выше и попала бы в «следующие» второй раз.
         var nextOnes = f.all && f.all.checked ? series(Object.assign({}, cur, { date: orig.date })).filter(function (e) { return e.id !== cur.id; }) : [], shift = new Date(cur.date) - new Date(orig.date);
         Store.put('events', cur);
+        if (ask && window.Push) { Push.notify('evask', cur.id); UI.toast('Попросили руководство открыть для всех'); }
         nextOnes.forEach(function (e) { e.title = cur.title; e.place = cur.place; e.date = new Date(new Date(e.date).getTime() + shift).toISOString(); Store.put('events', e); });
         if (nextOnes.length) UI.toast('Изменено встреч: ' + (nextOnes.length + 1));
         else UI.toast(move ? 'Сохранено, перенесено задач: ' + todo.length : 'Мероприятие сохранено');
@@ -393,6 +408,7 @@
         '<label class="f">Повторять<select class="inp" name="rep"><option value="">Не повторять</option><option value="7">Каждую неделю</option><option value="14">Каждые 2 недели</option><option value="m">Каждый месяц</option></select></label>' +
         '<label class="f" id="repto" hidden>До какого числа<input class="inp" type="date" name="until" value="' + yearEnd() + '"></label>' +
         '<label class="f">Подразделение<select class="inp" name="unit">' + units.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + '</option>'; }).join('') + '</select></label>' +
+        '<label class="consent"><input type="checkbox" name="vis"> Видно всему студсовету <span class="hint" id="vish"></span></label>' +
         '<div class="card" style="margin:0" id="preview"></div><p class="hint late" id="err" hidden></p>' +
         '<button class="btn">Создать мероприятие</button></form></div>');
       var f = s.querySelector('form');
@@ -460,6 +476,11 @@
         load(); preview();
       });
       f.date.addEventListener('change', preview);
+      // Галочка по умолчанию зависит от подразделения; если человек её тронул — больше не трогаем.
+      var visTouched = false;
+      function visHint() { if (!visTouched) f.vis.checked = Units.defaultVis(me, f.unit.value) === 'all'; s.querySelector('#vish').textContent = !f.vis.checked ? '(иначе только ' + (Units.unit(f.unit.value) || { name: '' }).name + ' и руководство)' : Units.defaultVis(me, f.unit.value) === 'all' ? '' : '(после одобрения руководства)'; }
+      f.vis.addEventListener('change', function () { visTouched = true; visHint(); });
+      f.unit.addEventListener('change', visHint); visHint();
       f.rep.addEventListener('change', function () { s.querySelector('#repto').hidden = !f.rep.value; });
       f.title.value = chosen ? chosen.title : '';
       load(); preview();
@@ -469,11 +490,12 @@
         if (!f.title.value.trim() || !f.date.value) { err.hidden = false; err.textContent = 'Укажи название и дату.'; return; }
         if (!Units.canManage(me, f.unit.value)) { err.hidden = false; err.textContent = 'Нет прав в этом подразделении.'; return; }
         var iso = new Date(f.date.value).toISOString();
-        var ev = Store.put('events', { title: f.title.value.trim(), date: iso, place: f.place.value.trim(), unitId: f.unit.value, ownerUid: me.id, templateId: chosen ? chosen.id : null });
+        var ev = Store.put('events', { title: f.title.value.trim(), date: iso, place: f.place.value.trim(), unitId: f.unit.value, vis: Units.defaultVis(me, f.unit.value) === 'all' && f.vis.checked ? 'all' : f.unit.value, wantAll: f.vis.checked && Units.defaultVis(me, f.unit.value) !== 'all', ownerUid: me.id, templateId: chosen ? chosen.id : null });
+        if (window.Push) Push.notify('event', ev.id);
         // Повтор: следующие встречи — отдельные мероприятия серии; чек-лист у них создаётся кнопкой, когда подойдёт время.
         var more = f.rep.value ? repeatDates(new Date(f.date.value), f.rep.value, f.until.value) : [];
         if (more.length) { ev.seriesId = ev.id; Store.put('events', ev); }
-        more.forEach(function (d) { Store.put('events', { title: ev.title, date: d.toISOString(), place: ev.place, unitId: ev.unitId, ownerUid: me.id, templateId: ev.templateId, seriesId: ev.id }); });
+        more.forEach(function (d) { Store.put('events', { title: ev.title, date: d.toISOString(), place: ev.place, unitId: ev.unitId, vis: ev.vis, wantAll: ev.wantAll, ownerUid: me.id, templateId: ev.templateId, seriesId: ev.id }); });
         if (more.length) UI.toast('Создано встреч: ' + (more.length + 1));
         var evd = new Date(f.date.value);
         items.forEach(function (it) {
@@ -481,7 +503,7 @@
           var d = it.day ? new Date(it.day + 'T18:00') : new Date(evd.getTime() - it.daysBefore * DAY);
           if (!it.day) d.setHours(18, 0, 0, 0);
           var ids = it.who && it.who.length ? it.who : [me.id];
-          var nt = Store.put('tasks', { title: it.title.trim().slice(0, 140), deadline: d.toISOString(), assignees: ids, assigneeUid: ids[0], unitId: ev.unitId, eventId: ev.id, status: 'todo', createdBy: me.id });
+          var nt = Store.put('tasks', { title: it.title.trim().slice(0, 140), deadline: d.toISOString(), assignees: ids, assigneeUid: ids[0], unitId: ev.unitId, vis: ev.vis, eventId: ev.id, status: 'todo', createdBy: me.id });
           if (ids.some(function (u) { return u !== me.id; }) && window.Push) Push.notify('task', nt.id);
         });
         App.go('event', ev.id);
@@ -506,15 +528,29 @@
     var ev = null;
     if (ok) {
       // Постоянный номер: если одобрят двое сразу, мероприятие всё равно будет одно.
-      ev = Store.put('events', { id: 'pr-' + p.id, title: p.title, date: p.date, place: '', idea: p.idea, unitId: p.toUnitId, ownerUid: p.authorUid, proposalId: p.id });
+      ev = Store.put('events', { id: 'pr-' + p.id, title: p.title, date: p.date, place: '', idea: p.idea, unitId: p.toUnitId, vis: p.toUnitId === 'lead' ? 'all' : p.toUnitId, ownerUid: p.authorUid, proposalId: p.id });
       p.eventId = ev.id;
     }
     Store.put('proposals', p);
     if (window.Push) Push.notify('decision', p.id);
+    if (ev && window.Push) Push.notify('event', ev.id);
     return ev;
   }
   function bindDecisions(root, me) {
     root.addEventListener('click', function (e) {
+      var v = e.target.closest('[data-evok],[data-evno]');
+      if (v) {
+        var id = v.dataset.evok || v.dataset.evno, yes = !!v.dataset.evok, ev = Store.get('events', id);
+        if (!ev) return;
+        askGroup(ev).forEach(function (x) {
+          if (yes) {
+            Store.patch('events', x.id, { vis: 'all', wantAll: false });
+            eventTasks(x.id).forEach(function (t) { if (t.vis !== 'all') Store.patch('tasks', t.id, { vis: 'all' }); });
+          } else Store.patch('events', x.id, { wantAll: false });
+        });
+        if (window.Push) Push.notify(yes ? 'evok' : 'evno', id);
+        UI.toast(yes ? 'Теперь видно всему студсовету' : 'Осталось для подразделения'); App.show(); return;
+      }
       var b = e.target.closest('[data-ok],[data-no]'); if (!b) return;
       var ok = !!b.dataset.ok, id = b.dataset.ok || b.dataset.no;
       (ok ? Promise.resolve(true) : UI.confirm('Отклонить предложение?', 'Отклонить', true)).then(function (yes) {
