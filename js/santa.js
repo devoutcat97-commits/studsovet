@@ -110,7 +110,8 @@
       var me = App.me(), c = cfg(), top = Units.isTop(me), html = '';
       if (!Store.ready('santa') || !Store.ready('santaIn')) return screen(null, '<div class="card skc" aria-busy="true" aria-label="Загружаем"><span class="sk" style="width:60%"></span><span class="sk" style="width:90%"></span></div>');
       if (!c || (editing && top)) {
-        html = top ? '<form class="card form" id="start" novalidate><h2>' + (c ? 'Бюджет и дата' : 'Запустить Тайного Санту') + '</h2>' + (c ? '' : '<p class="hint">Участники сами нажмут «Участвую» и напишут пожелание. Когда все соберутся, нажмёшь «Провести жеребьёвку».</p>') +
+        // decf: экран перерисуется, когда придут данные, а набранное останется.
+        html = top ? '<form class="card form decf" id="start" novalidate><h2>' + (c ? 'Бюджет и дата' : 'Запустить Тайного Санту') + '</h2>' + (c ? '' : '<p class="hint">Участники сами нажмут «Участвую» и напишут пожелание. Когда все соберутся, нажмёшь «Провести жеребьёвку».</p>') +
           '<label class="f">Бюджет подарка<input class="inp" name="budget" maxlength="40" placeholder="например, 500 ₽" value="' + esc(c ? c.budget : '') + '"></label>' +
           '<label class="f">Дата обмена подарками<input class="inp" type="date" name="date" value="' + esc(c ? c.date : '') + '"></label>' +
           '<button class="btn gold">' + (c ? 'Сохранить' : 'Запустить') + '</button>' + (c ? '<button type="button" class="btn ghost" id="cancel">Отмена</button>' : '') + '</form>'
@@ -122,7 +123,7 @@
       if (!c.drawn) {
         // До жеребьёвки: ёлка с участниками, «Участвую» с пожеланием, передумать.
         html += tree(ps, me);
-        html += '<form class="card form sjoin" id="join" novalidate><h2>' + (inn ? 'Твоя игрушка уже на ёлке' : 'Повесь свою игрушку на ёлку') + '</h2>' +
+        html += '<form class="card form decf sjoin" id="join" novalidate><h2>' + (inn ? 'Твоя игрушка уже на ёлке' : 'Повесь свою игрушку на ёлку') + '</h2>' +
           '<label class="f">Что бы ты хотел(а) получить<textarea class="inp" name="wish" rows="3" maxlength="500" required placeholder="Например: люблю чай, настолки, всё с котиками">' + esc(inn ? inn.wish : '') + '</textarea></label>' +
           '<button class="btn gold"><svg class="i"><use href="#gift"/></svg>' + (inn ? 'Сохранить пожелание' : 'Участвую') + '</button>' +
           (inn ? '<button type="button" class="btn ghost" id="leave">Не участвую</button>' : '') + '</form>';
@@ -198,12 +199,14 @@
     var c = cfg(), now = function () { return new Date().toISOString(); };
     on('#start', 'submit', function (e) {
       e.preventDefault(); var f = e.target;
-      if (c) { editing = false; Store.put('santa', Object.assign(cfg(), { budget: f.budget.value.trim(), date: f.date.value || '' })); return App.show(); }
+      // Берём свежие настройки: старый экран не должен перезапустить уже идущего Санту и сбросить жеребьёвку.
+      if (cfg()) { editing = false; Store.put('santa', Object.assign(cfg(), { budget: f.budget.value.trim(), date: f.date.value || '' })); return App.show(); }
       Store.put('santa', { id: 'cfg', budget: f.budget.value.trim(), date: f.date.value || '', drawn: false, round: null, by: me.id, at: now() });
       UI.toast('Тайный Санта запущен'); App.show();
     });
     on('#join', 'submit', function (e) {
       e.preventDefault(); var had = Store.get('santaIn', me.id);
+      if (cfg() && cfg().drawn) { UI.toast('Жеребьёвка уже прошла: записаться или выйти нельзя'); return App.show(); }
       // Пожелание обязательно: без него Санте приходится гадать.
       if (!e.target.wish.value.trim()) { UI.toast('Напиши, что хочешь получить: так Санте будет проще выбрать подарок'); e.target.wish.focus(); return; }
       Store.put('santaIn', { id: me.id, wish: e.target.wish.value.trim(), at: now() });

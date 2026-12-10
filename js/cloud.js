@@ -97,6 +97,7 @@
       base = {};
       // После выхода данные не должны оставаться в памяти: телефоном может пользоваться другой.
       COLS.concat(OWN, ['requests', 'leads', 'subs', 'bugs']).forEach(function (n) { Store.load(n, []); });
+      Store.unready();
       Store.setting('me', null); return setState('out');
     }
     Store.setting('me', user.uid);
