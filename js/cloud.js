@@ -6,7 +6,7 @@
   var SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
   var emu = /[?&]emu\b/.test(location.search);
   var cfg = emu ? { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-studsovet' } : window.CLOUD_CONFIG;
-  var auth, db, unsubs = [], meUnsub = null, lastScope = '', reqUnsub = null, waitNet = null, meJson = '';
+  var stuckT = null, auth, db, unsubs = [], meUnsub = null, lastScope = '', reqUnsub = null, waitNet = null, meJson = '';
   var base = {}; // какой запись пришла из базы: с ней сравниваем при сохранении
   // Состояние входа: 'loading' | 'out' | 'apply' | 'wait' | 'left' | 'in'
   var state = cfg ? 'loading' : 'demo';
@@ -142,6 +142,10 @@
       Store.setting('me', null); return setState('out');
     }
     Store.setting('me', user.uid);
+    // Вход прошёл — показываем загрузку, а не пустую форму. Если данные так и не пришли (на iPhone у значка
+    // на главном экране ломается память базы), предлагаем её почистить.
+    if (state === 'out') setState('loading');
+    clearTimeout(stuckT); stuckT = setTimeout(function () { if (state === 'loading' && auth.currentUser) setState('stuck'); }, 15000);
     meUnsub = db.collection('members').doc(user.uid).onSnapshot({ includeMetadataChanges: true }, function (d) {
       if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
       // «Нет в памяти телефона» ещё не значит «нет в базе»: ждём ответа сервера, а без сети так и говорим.
@@ -252,6 +256,17 @@
   window.Cloud = {
     enabled: !!cfg,
     state: function () { return state; },
+    // Чистим только копию базы на телефоне: вход и сами данные в студсовете остаются.
+    repair: function () {
+      var drop = function () {
+        if (!window.indexedDB || !indexedDB.databases) return;
+        return indexedDB.databases().then(function (list) {
+          list.forEach(function (d) { if (d.name && d.name.indexOf('firestore/') === 0) indexedDB.deleteDatabase(d.name); });
+        });
+      };
+      return db.terminate().then(function () { return db.clearPersistence(); }).catch(drop)
+        .catch(function () {}).then(function () { location.reload(); });
+    },
     signIn: function (email, pass) { return auth.signInWithEmailAndPassword(email, pass); },
     signUp: function (email, pass) { return auth.createUserWithEmailAndPassword(email, pass); },
     google: function () { return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); },

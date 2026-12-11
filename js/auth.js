@@ -141,6 +141,14 @@
   App.screen('auth_wait', stateScreen('hour', 'Заявка отправлена', 'Как только председатель или заместитель её одобрит, здесь откроются задачи и мероприятия. Обычно это занимает до суток.'));
   App.screen('auth_left', stateScreen('user', 'Доступ закрыт', 'Ты больше не в составе студсовета в приложении. Если это ошибка, напиши председателю.'));
   App.screen('auth_loading', { noTabs: true, render: function () { return el(UI.skeleton()); } });
+  App.screen('auth_stuck', { noTabs: true, render: function () {
+    var s = el('<div class="center" style="text-align:center;align-items:center"><div class="plate big"><svg class="i" style="width:36px;height:36px"><use href="#alert"/></svg></div>' +
+      '<h1>Не загружается</h1><p>Вход прошёл, но память приложения на телефоне сбилась. Почисти её: твои задачи, мероприятия и вход никуда не денутся.</p>' +
+      '<button class="btn" data-fix>Почистить и открыть заново</button><button class="btn ghost sm" data-out>Выйти</button></div>');
+    s.querySelector('[data-fix]').addEventListener('click', function () { this.disabled = true; this.textContent = 'Чистим…'; Cloud.repair(); });
+    s.querySelector('[data-out]').addEventListener('click', function () { Cloud.signOut(); });
+    return s;
+  } });
   App.screen('auth_offline', stateScreen('alert', 'Нет связи', 'Не удалось загрузить приложение. Проверь интернет и попробуй ещё раз.', true));
 
   // Люди и заявки (руководство)
