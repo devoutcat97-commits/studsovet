@@ -115,8 +115,18 @@
     }).then(function (r) { return r.json(); });
   }
 
+  // На iPhone причин три, и у каждой своё лечение: называем точную, иначе человек не знает, что делать.
+  function why() {
+    var ua = navigator.userAgent, v = ua.match(/OS (\d+)_(\d+)/);
+    var ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var app = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    if (!ios) return 'Этот браузер не умеет уведомления. Открой приложение в Chrome.';
+    if (!app) return 'Сейчас приложение открыто в браузере или внутри ВК/Telegram. Уведомления работают, только если открыть его значком на экране «Домой».';
+    if (v && (+v[1] < 16 || (+v[1] === 16 && +v[2] < 4))) return 'На iPhone уведомления работают с iOS 16.4, а у тебя iOS ' + v[1] + '.' + v[2] + '. Обнови iPhone: Настройки → Основные → Обновление ПО.';
+    return 'Значок добавлен не из Safari. Удали значок, открой сайт именно в Safari и добавь заново: «Поделиться» → «На экран „Домой“».';
+  }
   function status() {
-    if (!supported()) return 'Этот браузер не умеет уведомления. На iPhone добавь приложение на экран «Домой» и открой оттуда.';
+    if (!supported()) return why();
     if (!ready()) return 'Уведомления работают в облачной версии.';
     if (Notification.permission === 'denied') return 'Уведомления запрещены в настройках браузера — разреши их для этого сайта.';
     return enabled() ? 'Включены на этом устройстве: сводка в 8:00 и 19:00, новые задачи, важные объявления, заявки и предложения.' : 'Выключены на этом устройстве.';
