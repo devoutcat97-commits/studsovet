@@ -109,17 +109,19 @@
   var ONB = 'ss:onb-off';
   function installed() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
   function onboarding(me) {
-    try { if (localStorage.getItem(ONB)) return ''; } catch (e) { /* ok */ }
+    var hidden = false; try { hidden = !!localStorage.getItem(ONB); } catch (e) { /* ok */ }
     var cloud = window.Cloud && Cloud.enabled;
     var steps = [
       ['inst', 'Поставь приложение на экран «Домой»', 'Так оно открывается одним касанием и присылает уведомления', installed()],
       ['push', 'Включи уведомления', 'Новые задачи, сроки и важные объявления', !cloud || (window.Push && Push.enabled())],
       ['ava', 'Поставь фото', 'Чтобы тебя узнавали в задачах и комментариях', !!Store.get('avatars', me.id)]
     ];
+    // Скрытая карточка всё равно возвращается, пока не включены уведомления: без них человек пропускает задачи и объявления.
+    if (hidden) steps = steps.filter(function (x) { return x[0] === 'push'; });
     var left = steps.filter(function (x) { return !x[3]; }).length;
     if (!left) return '';
     return '<div class="card onb"><h2>С чего начать <span class="hint num">' + (steps.length - left) + ' из ' + steps.length + '</span>' +
-      '<button class="link" data-onb-off>Скрыть</button></h2>' + steps.map(function (x) {
+      (hidden ? '' : '<button class="link" data-onb-off>Скрыть</button>') + '</h2>' + steps.map(function (x) {
         return '<button class="row" data-onb="' + x[0] + '"' + (x[3] ? ' disabled' : '') + '><span class="check' + (x[3] ? ' done' : '') + '" aria-hidden="true">' + (x[3] ? '<svg class="i" style="width:16px;height:16px"><use href="#ok"/></svg>' : '') + '</span>' +
           '<span style="flex:1;text-align:left"><b>' + x[1] + '</b><small>' + x[2] + '</small></span>' + (x[3] ? '' : '<svg class="i"><use href="#next"/></svg>') + '</button>';
       }).join('') + '</div>';

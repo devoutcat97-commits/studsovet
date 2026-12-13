@@ -72,15 +72,19 @@
   function notify(type, id) {
     if (!window.FILES_URL || !window.firebase || !firebase.auth || !firebase.auth().currentUser) return;
     firebase.auth().currentUser.getIdToken().then(function (tok) {
-      // Небольшая пауза: документ успевает дойти до базы раньше, чем сервер его прочитает.
-      setTimeout(function () {
-        fetch(FILES_URL, { method: 'POST', body: JSON.stringify({ action: 'notify', type: type, id: id, idToken: tok }) }).catch(function () {});
-      }, 2500);
+      var sent = false, send = function () {
+        if (sent) return; sent = true; document.removeEventListener('visibilitychange', send);
+        // keepalive: запрос уходит, даже если приложение уже свернули.
+        fetch(FILES_URL, { method: 'POST', keepalive: true, body: JSON.stringify({ action: 'notify', type: type, id: id, idToken: tok }) }).catch(function () {});
+      };
+      // Небольшая пауза, чтобы запись дошла до базы раньше, чем сервер её прочитает; но если приложение сворачивают — шлём сразу.
+      setTimeout(send, 2500);
+      document.addEventListener('visibilitychange', send);
     });
   }
 
   // Какие виды пушей человек выключил: хранится в его же pushTokens (off: { comment: true, … }), сервер их пропускает.
-  var KINDS = [['task', 'Новая задача мне'], ['soon', 'За час до срока'], ['digest', 'Сводка в 8:00 и 19:00'], ['comment', 'Комментарии к задачам'],
+  var KINDS = [['task', 'Новая задача мне'], ['soon', 'За час до срока'], ['evsoon', 'За час до мероприятия'], ['digest', 'Сводка в 8:00 и 19:00'], ['comment', 'Комментарии к задачам'],
     ['done', 'Поставленную мной задачу выполнили'], ['announcement', 'Важные объявления'], ['decision', 'Решение по моему предложению'],
     ['proposal', 'Новые предложения мероприятий'], ['papers', 'Планы и отчёты: сроки и проверка'], ['leads', 'Записи «Руководителям»'], ['request', 'Новые заявки в студсовет']];
   function prefs() {
